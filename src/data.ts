@@ -1,0 +1,273 @@
+import { Platform } from "react-native";
+import * as Store from "expo-secure-store";
+import { metrics, readPage } from "../health";
+
+export type Server = { url: string; token: string };
+export type Macros = {
+  calories: number | null;
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+};
+export type NutritionProfile = {
+  caloriesKcal: number | null;
+  proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  micronutrients: Record<string, number>;
+};
+export type NutritionFood = {
+  id: number | string;
+  provider: "indb" | "usda" | "open_food_facts" | "custom";
+  sourceId: string;
+  name: string;
+  brand: string | null;
+  basis: "per_100g" | "per_serving";
+  servingG: number | null;
+  nutrients: NutritionProfile;
+};
+export type Goals = Record<keyof Macros, number | null> & {
+  currentWeight: number | null;
+  targetWeight: number | null;
+  heightCm: number | null;
+  goalType: "lose_weight" | "maintain" | "build_muscle" | "gain_weight" | null;
+};
+export type Exercise = {
+  name: string;
+  sets: { reps: number; weight: number; setType?: "normal" | "warm_up" | "drop_set" | "failure" }[];
+};
+export type ActivityType = "strength" | "running" | "hyrox" | "boxing" | "swimming" | "cycling" | "mma" | "custom";
+export type Workout = {
+  id?: number | string;
+  date: string;
+  name: string;
+  editable?: boolean;
+  mergedWorkoutIds?: number[];
+  source?: "fitnessbridge" | "zepp" | "apple_health";
+  sourceId?: string | null;
+  sources?: ("fitnessbridge" | "zepp" | "apple_health")[];
+  sourceRecords?: Record<string, unknown>[];
+  activityType?: ActivityType;
+  exercises?: Exercise[];
+  duration?: number;
+  split?: string | null;
+  workoutDay?: string | null;
+  muscleGroups?: string[];
+  activityData?: Record<string, string | number | boolean | null>;
+  notes?: string | null;
+};
+export type Day = {
+  date: string;
+  summary: string;
+  stages: Record<string, number | null>;
+  micronutrients?: Record<string, number>;
+} & Record<
+  | keyof Macros
+  | "steps"
+  | "activeCalories"
+  | "heartRate"
+  | "restingHeartRate"
+  | "hrv"
+  | "sleep"
+  | "oxygen"
+  | "weight"
+  | "volume"
+  | "bmi"
+  | "fiber",
+  number | null
+>;
+export type Snapshot = {
+  physiologyFrom: string;
+  physiologyTo: string;
+  days: Day[];
+  meals: (Macros & { id: number; name: string; date: string; mealType?: "breakfast" | "lunch" | "snack" | "dinner"; notes?: string; fiber?: number | null; micronutrients?: Record<string, number>; ingredients?: { name: string; quantity: number; preparation: string; source?: NutritionFood["provider"]; sourceId?: string | null; nutrientsPer100g?: NutritionProfile | null }[] })[];
+  workouts: Workout[];
+  goals: Goals;
+  zeppCharts: ZeppChart[];
+  physiology: PhysiologyPoint[];
+};
+export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; trimp?: number };
+export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
+
+export const storage = {
+  get(key: string) {
+    return Platform.OS === "web"
+      ? Promise.resolve(sessionStorage.getItem(key))
+      : Store.getItemAsync(key, { keychainAccessible: Store.AFTER_FIRST_UNLOCK }).catch((error) => {
+          if (String(error).includes("User interaction is not allowed")) return null;
+          throw error;
+        });
+  },
+  set(key: string, value: string) {
+    if (Platform.OS === "web") {
+      sessionStorage.setItem(key, value);
+      return Promise.resolve();
+    }
+    return Store.setItemAsync(key, value);
+  },
+};
+
+export const zone = () =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export function localDate(now = new Date()) {
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+export function server(url: string, token: string): Server {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    throw new Error("Enter a full URL including http:// or https://");
+  }
+  const local =
+    /^(?:localhost|(?:10|127)(?:\.\d+){3}|(?:192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d+){2})$/.test(
+      parsed.hostname,
+    );
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== "/" ||
+    parsed.search ||
+    parsed.hash ||
+    !(parsed.protocol === "https:" || (parsed.protocol === "http:" && local))
+  ) {
+    throw new Error(
+      "Use a server origin with HTTPS. HTTP is limited to localhost and private IPs.",
+    );
+  }
+  if (!token.trim()) throw new Error("Enter the API token from your server.");
+  return { url: parsed.origin, token: token.trim() };
+}
+
+export async function request<T>(
+  config: Server,
+  path: string,
+  body?: unknown,
+  method = "POST",
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch(config.url + "/api/v1/" + path, {
+      method: body === undefined ? "GET" : method,
+      headers: {
+        Authorization: "Bearer " + config.token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+      redirect: "error",
+    });
+    if ([401, 403].includes(response.status))
+      throw new Error("Check your API token in Settings.");
+    if (response.status === 422)
+      throw new Error(
+        "Check the date and values. One or more entries are invalid.",
+      );
+    if (!response.ok)
+      throw new Error(
+        "Server error (" + response.status + "). Check the backend.",
+      );
+    return await response.json();
+  } catch (err) {
+    if (
+      err instanceof TypeError ||
+      err instanceof SyntaxError ||
+      (err instanceof Error && err.name === "AbortError")
+    ) {
+      throw new Error(
+        "Could not reach FitnessBridge. Check your server URL and Wi-Fi.",
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function searchNutritionFoods(config: Server, query: string) {
+  return request<NutritionFood[]>(
+    config,
+    "nutrition/search?q=" + encodeURIComponent(query),
+  );
+}
+
+export async function load(config: Server): Promise<Snapshot> {
+  const query = "timeZone=" + encodeURIComponent(zone());
+  const toDate = localDate();
+  const from = new Date(`${toDate}T12:00:00`);
+  from.setDate(from.getDate() - 29);
+  const fromDate = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
+  const [days, meals, workouts, goals, zeppCharts, physiology] = await Promise.all([
+    request<Snapshot["days"]>(
+      config,
+      "trends?days=30&date=" + toDate + "&" + query,
+    ),
+    request<Snapshot["meals"]>(config, "nutrition?" + query),
+    request<Workout[]>(config, "workouts?" + query),
+    request<Goals>(config, "goals"),
+    request<ZeppChart[]>(config, `zepp/charts?fromDate=${fromDate}&toDate=${toDate}`),
+    request<PhysiologyPoint[]>(config, `charts/physiology?fromDate=${fromDate}&toDate=${toDate}&timeZone=${encodeURIComponent(zone())}`),
+  ]);
+  return { days, meals, workouts, goals, zeppCharts, physiology, physiologyFrom: fromDate, physiologyTo: toDate };
+}
+
+export async function sync(config: Server) {
+  for (const metric of metrics) {
+    const key = "anchor." + metric;
+    const saved = JSON.parse((await storage.get(key)) || "null");
+    let anchor: string | null = saved?.url === config.url ? saved.anchor : null;
+    while (true) {
+      const page = await readPage(metric, anchor, 300);
+      const { samples, deletedIds, nextAnchor, hasMore } = page;
+      if (samples.length || deletedIds.length) {
+        const receipt = await request<{ upserted: number; deleted: number }>(
+          config,
+          "sync",
+          { metric, samples, deletedIds, timeZone: zone() },
+        );
+        if (
+          !Number.isInteger(receipt.upserted) ||
+          !Number.isInteger(receipt.deleted)
+        ) {
+          throw new Error("Missing sync receipt. Retry sync.");
+        }
+      }
+      if (!nextAnchor || (hasMore && nextAnchor === anchor))
+        throw new Error("Health sync stalled. Retry sync.");
+      await storage.set(
+        key,
+        JSON.stringify({ url: config.url, anchor: nextAnchor }),
+      );
+      anchor = nextAnchor;
+      if (!hasMore) break;
+    }
+  }
+  const time = new Date().toISOString();
+  await storage.set("lastSync", JSON.stringify({ url: config.url, time }));
+  return time;
+}
+
+export async function syncZeppRecovery(config: Server) {
+  return request<{heartRateSamples:number;sleepStages:number}>(
+    config,
+    "zepp/recovery?date=" + localDate() + "&timeZone=" + encodeURIComponent(zone()),
+    {},
+  );
+}
+
+export type BluetoothReading = {uuid:string;metric:"heartRate"|"hrv";start:string;end:string;source:string;unit:string;value:number}
+export async function uploadBluetooth(config:Server, samples:BluetoothReading[]) {
+  if (!samples.length) return 0
+  let sent=0
+  while(sent<samples.length) {
+    const page=samples.slice(sent,sent+500)
+    await request<{upserted:number}>(config,"bluetooth/samples",page)
+    sent+=page.length
+  }
+  return sent
+}
