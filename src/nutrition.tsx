@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NutritionFood, Snapshot } from "./data";
-import { kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
+import { brandText, kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
 import { DatePicker, History, Progress } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
@@ -145,7 +145,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const foodRow = (item: PlateItem, detail: string) =>
     <Pressable key={item.food.provider + ":" + item.food.sourceId} accessibilityRole="button" accessibilityLabel={"Add " + item.food.name} onPress={() => add(item)}
       style={{ ...row, justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 1, borderColor: c.border }}>
-      <View style={{ flex: 1 }}><Label bold>{item.food.name}{item.food.brand ? " · " + item.food.brand.replace(/^[a-z]{2}:/, "") : ""}</Label><Label muted size={12}>{detail}</Label></View>
+      <View style={{ flex: 1 }}><Label bold>{item.food.name}{brandText(item.food.brand) ? " · " + brandText(item.food.brand) : ""}</Label><Label muted size={12}>{detail}</Label></View>
       <Label bold color={c.accent} size={20}>+</Label>
     </Pressable>;
 
