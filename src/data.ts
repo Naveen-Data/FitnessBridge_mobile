@@ -220,7 +220,11 @@ export async function load(config: Server): Promise<Snapshot> {
     // Older servers have no status route; that is not an error.
     request<ZeppStatus>(config, "zepp/status").catch(() => null),
   ]);
-  return { days, meals, workouts, goals, zeppCharts, physiology, zepp, physiologyFrom: fromDate, physiologyTo: toDate };
+  return {
+    days, meals, goals,
+    // Apple Health can hold an empty record of a session that was started and dropped at once.
+    workouts: workouts.filter((workout) => workout.editable || workout.duration !== 0),
+    zeppCharts, physiology, zepp, physiologyFrom: fromDate, physiologyTo: toDate };
 }
 
 export async function configureSync(config: Server, enabled: boolean) {

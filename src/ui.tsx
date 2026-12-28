@@ -1,32 +1,60 @@
 import React, { createContext, useContext } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
+/** Fixed colour per measurement, so it looks the same on every screen. */
+const lightHues = {
+  energy: "#f47230", steps: "#00b894", sleep: "#6a4ce2", heart: "#ec4647", hrv: "#ee7fac", weight: "#257de0",
+  protein: "#257de0", carbs: "#f2a600", fat: "#ee7fac", training: "#257de0",
+  deep: "#6a4ce2", core: "#00b894", rem: "#257de0", awake: "#f2a600",
+};
+const darkHues: typeof lightHues = {
+  energy: "#e76624", steps: "#00a888", sleep: "#9887ef", heart: "#eb6263", hrv: "#e24d8b", weight: "#338ced",
+  protein: "#338ced", carbs: "#d28e05", fat: "#e24d8b", training: "#338ced",
+  deep: "#9887ef", core: "#00a888", rem: "#338ced", awake: "#d28e05",
+};
+export type Hue = keyof typeof lightHues;
 export const light = {
-  bg: "#f2f5f3",
+  bg: "#f3f3f6",
   panel: "#ffffff",
-  ink: "#112d2c",
-  muted: "#556b6a",
-  border: "#dce5e2",
-  accent: "#087564",
-  fill: "#d9f4e8",
-  error: "#ad3218",
+  soft: "#ececf1",
+  ink: "#17171b",
+  muted: "#66666f",
+  border: "#e2e2e8",
+  accent: "#17171b",
+  onAccent: "#ffffff",
+  fill: "#e2e2e8",
+  error: "#c8322f",
+  hue: lightHues,
 };
-export const dark = {
-  bg: "#101918",
-  panel: "#1c2a29",
-  ink: "#f2fcf9",
-  muted: "#adc2bd",
-  border: "#324542",
-  accent: "#88ebc2",
-  fill: "#20483c",
-  error: "#ffada2",
+export const dark: typeof light = {
+  bg: "#101013",
+  panel: "#1b1b20",
+  soft: "#2b2b32",
+  ink: "#f4f4f6",
+  muted: "#a3a3ad",
+  border: "#33333b",
+  accent: "#f4f4f6",
+  onAccent: "#121215",
+  fill: "#3a3a43",
+  error: "#ff8f8f",
+  hue: darkHues,
 };
+/** Each tab has its own accent, [light, dark]. Today and Settings stay neutral. */
+const accents: Record<string, [string, string]> = {
+  Recovery: ["#6a4ce2", "#a899f5"],
+  Nutrition: ["#c2500f", "#f28a4d"],
+  Training: ["#2370cd", "#5aa5f2"],
+  Coach: ["#c02a6b", "#f07fae"],
+};
+export function themeFor(base: typeof light, tab: string) {
+  const accent = accents[tab]?.[base === dark ? 1 : 0];
+  return accent ? { ...base, accent, fill: accent + "2b" } : base;
+}
 export const Theme = createContext(light);
 export const Busy = createContext(false);
 /** Shows a message from a button press. An error left uncaught there closes the app. */
 export const Fail = createContext<(message: string) => void>(() => undefined);
-export const mint = "#bcf78a";
 export const row = {
   flexDirection: "row",
   alignItems: "center",
@@ -108,11 +136,9 @@ export function Card({
     <View
       style={{
         backgroundColor: c.panel,
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: c.border,
         padding: 18,
         gap: 13,
-        borderRadius: 21,
+        borderRadius: 20,
         flexGrow: 1,
         flexBasis: wide ? 340 : 260,
       }}
@@ -154,11 +180,11 @@ export function Button({
         paddingVertical: 13,
         paddingHorizontal: 16,
         alignItems: "center",
-        backgroundColor: secondary ? c.fill : mint,
+        backgroundColor: secondary ? c.soft : c.accent,
         opacity: busy || pressed ? 0.55 : 1,
       })}
     >
-      <Label color={secondary ? c.accent : "#163422"} bold>
+      <Label color={secondary ? c.ink : c.onAccent} bold>
         {title}
       </Label>
     </Pressable>
@@ -173,6 +199,7 @@ export function Field({
   placeholder,
   multiline = false,
   editable = true,
+  hideTitle = false,
   onFocus,
   onBlur,
 }: {
@@ -184,6 +211,7 @@ export function Field({
   placeholder?: string;
   multiline?: boolean;
   editable?: boolean;
+  hideTitle?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
 }) {
@@ -191,9 +219,9 @@ export function Field({
   const busy = useContext(Busy);
   return (
     <View style={{ gap: 6, flexGrow: 1, minWidth: 85 }}>
-      <Label size={13} muted bold>
+      {!hideTitle && <Label size={13} muted bold>
         {title}
-      </Label>
+      </Label>}
       <TextInput
         accessibilityLabel={title}
         value={value}
@@ -210,8 +238,7 @@ export function Field({
         keyboardType={number ? "decimal-pad" : "default"}
         style={{
           color: c.ink,
-          borderColor: c.border,
-          borderWidth: 1,
+          backgroundColor: c.soft,
           borderRadius: 12,
           padding: 12,
           fontSize: 16,
@@ -227,4 +254,54 @@ export function duration(min?: number | null) {
   return min == null
     ? "—"
     : Math.floor(Math.round(min) / 60) + "h " + (Math.round(min) % 60) + "m";
+}
+
+/** One row of choices where exactly one is on. */
+export function Segmented<T extends string>({ options, value, set }: { options: readonly (readonly [T, string])[]; value: T; set: (value: T) => void }) {
+  const c = useContext(Theme);
+  return <View accessibilityRole="tablist" style={{ flexDirection: "row", backgroundColor: c.soft, borderRadius: 13, padding: 3 }}>
+    {options.map(([key, title]) => {
+      const selected = key === value;
+      return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
+        style={{ flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
+        <Label size={14} bold color={selected ? c.onAccent : c.muted}>{title}</Label>
+      </Pressable>;
+    })}
+  </View>;
+}
+/** A quiet text button. */
+export function Link({ title, action }: { title: string; action: () => void }) {
+  const c = useContext(Theme);
+  return <Pressable accessibilityRole="button" hitSlop={8} onPress={action} style={{ paddingVertical: 6 }}><Label bold color={c.accent}>{title}</Label></Pressable>;
+}
+export function Dot({ hue }: { hue: Hue }) {
+  const c = useContext(Theme);
+  return <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.hue[hue] }} />;
+}
+/** A labelled number; the dot carries the measurement's colour. */
+export function Tile({ title, value, unit = "", hue, action }: { title: string; value: string; unit?: string; hue: Hue; action?: () => void }) {
+  const c = useContext(Theme);
+  return <Pressable accessibilityRole={action ? "button" : undefined} accessibilityLabel={`${title} ${value} ${unit}`} disabled={!action} onPress={action}
+    style={{ backgroundColor: c.panel, borderRadius: 18, padding: 15, gap: 6, flexGrow: 1, flexBasis: "28%", minWidth: 96 }}>
+    <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><Label muted size={13} bold>{title}</Label></View>
+    <Label size={22} bold>{value}{!!unit && <Label muted size={13}> {unit}</Label>}</Label>
+  </Pressable>;
+}
+/** A target bar: name and numbers above, coloured fill below. */
+export function Bar({ title, text, share, hue }: { title: string; text: string; share: number; hue: Hue }) {
+  const c = useContext(Theme);
+  return <View style={{ gap: 6 }}>
+    <View style={{ ...row, justifyContent: "space-between" }}><Label size={14}>{title}</Label><Label size={14} muted>{text}</Label></View>
+    <View style={{ height: 8, backgroundColor: c.soft, borderRadius: 4 }}>
+      {share > 0 && <View style={{ height: 8, borderRadius: 4, backgroundColor: c.hue[hue], width: `${Math.min(100, share * 100)}%` }} />}
+    </View>
+  </View>;
+}
+/** "Today", "Yesterday" or "Sat, 26 Dec" for a YYYY-MM-DD date. */
+export function dayName(value: string, now = new Date()) {
+  const date = new Date(value + "T12:00:00");
+  const ago = Math.round((new Date(now).setHours(12, 0, 0, 0) - date.getTime()) / 86400000);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
