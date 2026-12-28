@@ -5,7 +5,7 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { canMerge, routeNote, typedStart, workoutStats } from "./stats";
+import { canMerge, oneSided, routeNote, setText, typedStart, volumeOf, workoutStats } from "./stats";
 import { effort } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import type { WorkoutStatus } from "../health";
@@ -52,6 +52,7 @@ export function Targets({ data, save }: Props) {
   ] as const;
   return (
     <Card title="Body & goals">
+      {([["calories", "Daily calories (kcal)"], ["protein", "Daily protein (g)"], ["carbs", "Daily carbs (g)"], ["fat", "Daily fat (g)"]] as const).map(([key, title]) => <Field key={key} title={title} number value={form[key] || ""} set={(v) => set({ ...form, [key]: v })} />)}
       <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />
       <Label bold>Goal type</Label>
       <View style={{ ...row, flexWrap: "wrap" }}>
@@ -64,6 +65,10 @@ export function Targets({ data, save }: Props) {
         action={() =>
           save("goals", () => ({
             currentWeight: null,
+            calories: form.calories ? numeric(form.calories) : null,
+            protein: form.protein ? numeric(form.protein) : null,
+            carbs: form.carbs ? numeric(form.carbs) : null,
+            fat: form.fat ? numeric(form.fat) : null,
             heightCm: form.heightCm ? numeric(form.heightCm) : null,
             targetWeight: form.targetWeight ? numeric(form.targetWeight) : null,
             goalType,
@@ -421,7 +426,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods 
   );
 }
 
-type DraftSet = { reps: string; weight: string; setType: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number; period?: number };
+type DraftSet = { repsRight?: string; reps: string; weight: string; setType: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number; period?: number };
 type DraftExercise = { name: string; sets: DraftSet[] };
 const empty = (): DraftExercise => ({ name: "", sets: [{ reps: "", weight: "", setType: "normal" }] });
 function createWorkoutSourceId() {
@@ -651,8 +656,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     const newMove = {
       name: exerciseName,
       sets: previous
-        ? previous.sets.map((set) => ({ reps: String(set.reps), weight: String(set.weight), setType: set.setType || "normal" as const }))
-        : empty().sets,
+        ? previous.sets.map((set) => ({ reps: String(set.reps), ...(set.repsRight != null ? { repsRight: String(set.repsRight) } : {}), weight: String(set.weight), setType: set.setType || "normal" as const }))
+        : empty().sets.map((set) => data.zepp?.sides && oneSided(exerciseName) ? { ...set, repsRight: "" } : set),
     };
     setMoves([...moves, newMove]);
     setExpandedExercise(exerciseName);
@@ -662,7 +667,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   function setPreset(index: number, count: number, reps: number) {
     const current = moves[index];
     const load = current.sets[0]?.weight || "";
-    change(index, { ...current, sets: Array.from({ length: count }, () => ({ reps: String(reps), weight: load, setType: "normal" })) });
+    change(index, { ...current, sets: Array.from({ length: count }, () => ({ reps: String(reps), ...(current.sets[0].repsRight !== undefined ? { repsRight: String(reps) } : {}), weight: load, setType: "normal" })) });
   }
   function updateSet(index: number, setIndex: number, field: keyof DraftSet, value: string) {
     const move = moves[index];
@@ -742,6 +747,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           name: move.name.trim(),
           sets: move.sets.map((set) => ({
             weight: numeric(set.weight), reps: numeric(set.reps), setType: set.setType,
+            ...(data.zepp?.sides && set.repsRight !== undefined ? { repsRight: numeric(set.repsRight) } : {}),
             // Older servers reject unknown fields; only the current one reports Zepp status.
             ...(data.zepp ? { workSeconds: set.workSeconds, restSeconds: set.restSeconds } : {}),
           })),
@@ -778,6 +784,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       name: exercise.name,
       sets: exercise.sets.map((set) => ({
         reps: String(set.reps),
+        ...(set.repsRight != null ? { repsRight: String(set.repsRight) } : {}),
         weight: String(set.weight),
         setType: set.setType || "normal",
         workSeconds: set.workSeconds,
@@ -871,7 +878,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                         <Label bold>{exerciseName}</Label>
                         {count ? <Label size={12} muted>{count}× logged</Label> : null}
                       </View>
-                      {previous && <Label size={12} muted>Last: {previous.sets.map((set) => set.reps + " × " + set.weight + " kg").join(" · ")}</Label>}
+                      {previous && <Label size={12} muted>Last: {previous.sets.map(setText).join(" · ")}</Label>}
                     </Pressable>;
                   }) : <View style={{ padding: 14 }}><Label muted>No matching exercise.</Label></View>}
                 </ScrollView>
@@ -888,13 +895,14 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                 <Label muted>{expanded ? "Hide" : "Edit"}</Label>
               </Pressable>
               {expanded && <>
-              {!!previous && <Label muted>Previous session: {previous.sets.map((set) => set.reps + " × " + set.weight + " kg").join(" · ")}</Label>}
+              {!!previous && <Label muted>Previous session: {previous.sets.map(setText).join(" · ")}</Label>}
               <Pressable accessibilityRole="button" onPress={() => setPresetsOpen(presetsOpen === index ? null : index)}><Label size={12} muted>{presetsOpen === index ? "Hide set presets" : "Set presets ▾"}</Label></Pressable>
               {presetsOpen === index && <ChoiceScroll>{[["5×5", 5, 5], ["3×10", 3, 10], ["5×8", 5, 8], ["8–12 reps", 3, 12]].map(([label, count, reps]) => <Button key={String(label)} title={String(label)} secondary action={() => { setPreset(index, Number(count), Number(reps)); setPresetsOpen(null); }} />)}</ChoiceScroll>}
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 8 }}>
                 <Label muted>Set #{setIndex + 1}</Label>
                 <View style={{ ...row, alignItems: "flex-start" }}>
-                  <ValueSelector title="Reps" value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
+                  <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
+                  {set.repsRight !== undefined && <ValueSelector title="Right reps" value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
                   <ValueSelector title="Load (kg)" value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => setSetTypeOpen(setTypeOpen === index + ":" + setIndex ? null : index + ":" + setIndex)}><Label size={12} muted>Set type: {set.setType.replace("_", " ")} {setTypeOpen === index + ":" + setIndex ? "⌃" : "⌄"}</Label></Pressable>
@@ -903,8 +911,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                 {setTypeOpen === index + ":" + setIndex && <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Button key={setType} title={setType.replace("_", " ")} secondary={set.setType !== setType} action={() => { updateSet(index, setIndex, "setType", setType); setSetTypeOpen(null); }} />)}</ChoiceScroll>}
               </View>)}
               <ChoiceScroll>
-                <Button secondary title="+ Set" action={() => change(index, { ...move, sets: [...move.sets, (({ reps, weight, setType }) => ({ reps, weight, setType }))(move.sets[move.sets.length - 1])] })} />
+                <Button secondary title="+ Set" action={() => change(index, { ...move, sets: [...move.sets, (({ reps, repsRight, weight, setType }) => ({ reps, ...(repsRight !== undefined ? { repsRight } : {}), weight, setType }))(move.sets[move.sets.length - 1])] })} />
                 {move.sets.length > 1 && <Button secondary title="Remove set" action={() => change(index, { ...move, sets: move.sets.slice(0, -1) })} />}
+                {!!data.zepp?.sides && <Button secondary title={move.sets[0].repsRight === undefined ? "Left and right reps" : "Same reps both sides"} action={() => change(index, { ...move, sets: move.sets.map(({ repsRight, ...set }) => move.sets[0].repsRight === undefined ? { ...set, repsRight: set.reps } : set) })} />}
                 <Button secondary title="Remove exercise" action={() => { setMoves(moves.filter((_, n) => n !== index)); setExpandedExercise(null); }} />
               </ChoiceScroll>
               </>}
@@ -947,8 +956,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           <SessionExtras workout={workout} all={data.workouts} />
           {workout.exercises?.map((exercise, exerciseIndex) => <View key={exercise.name + exerciseIndex}>
             <Label>{exercise.name}</Label>
-            <Label muted>{exercise.sets.map((set) => set.reps + " × " + set.weight + " kg" + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "") + (set.workSeconds != null ? " · work " + clock(set.workSeconds) + ", rest " + clock(set.restSeconds ?? 0) : "")).join("  /  ")}</Label>
+            <Label muted>{exercise.sets.map((set) => setText(set) + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "") + (set.workSeconds != null ? " · work " + clock(set.workSeconds) + ", rest " + clock(set.restSeconds ?? 0) : "")).join("  /  ")}</Label>
           </View>)}
+          {!!workout.exercises?.length && <Label muted>Volume: {fmt(volumeOf(workout.exercises))} kg</Label>}
           {!!workout.activityData && Object.entries(workout.activityData).filter(([, value]) => value != null && value !== "").map(([key, value]) => <Label key={key} muted>{key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {String(value)}</Label>)}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             {mergeSelectionOpen && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary action={() => selectWorkout(workoutId)} />}

@@ -4,6 +4,16 @@ const minutesPerKm = (seconds: number) => Math.floor(seconds / 60) + ":" + Strin
 
 const MIN_KM = 0.05;
 
+/** Exercises usually done one side at a time, where left and right reps can differ. */
+export const oneSided = (name: string) => /split squat|lunge|step[- ]?up|pistol|(single|one)[- ](arm|leg)/i.test(name);
+
+type LoggedSet = { reps: number; repsRight?: number | null; weight: number };
+export const setText = (set: LoggedSet) =>
+  (set.repsRight == null ? String(set.reps) : set.reps + "L / " + set.repsRight + "R") + " × " + set.weight + " kg";
+/** Load moved: both sides count. */
+export const volumeOf = (exercises: { sets: LoggedSet[] }[]) =>
+  exercises.reduce((sum, exercise) => sum + exercise.sets.reduce((total, set) => total + set.weight * (set.reps + (set.repsRight || 0)), 0), 0);
+
 type Mergeable = { activityType?: string; startedAt?: string | null; duration?: number | null };
 /** Whether two records can be copies of one session: compatible sport, and times that overlap if both have one. */
 export function canMerge(a: Mergeable, b: Mergeable) {
