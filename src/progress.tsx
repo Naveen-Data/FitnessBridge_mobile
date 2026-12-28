@@ -72,15 +72,15 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   </View>;
   return <><Card title="This week" wide>
     <Bar title="Sessions" text={`${current.sessions} / ${targets.sessions || 0}`} share={Number(targets.sessions) ? current.sessions / Number(targets.sessions) : 0} hue="training" />
-    <Bar title="Distance" text={`${current.km.toFixed(1)} / ${targets.km || 0} km`} share={Number(targets.km) ? current.km / Number(targets.km) : 0} hue="steps" />
+    <Bar title="Distance" text={`${fmt(current.km)} / ${targets.km || 0} km`} share={Number(targets.km) ? current.km / Number(targets.km) : 0} hue="steps" />
     <View style={{ ...row, justifyContent: "space-between" }}>
       <Label size={13} muted>{weeks} {weeks === 1 ? "week" : "weeks"} in a row on target</Label>
       <Link title={editing ? "Done" : "Edit targets"} action={() => setEditing(!editing)} />
     </View>
     {editing && <View style={{ ...row, alignItems: "flex-start" }}>
-      <View style={{ flex: 1 }}><Field title="Sessions / week" number value={targets.sessions} set={(sessions) => change({ ...targets, sessions })} /></View>
-      <View style={{ flex: 1 }}><Field title="Km / week" number value={targets.km} set={(km) => change({ ...targets, km })} /></View>
-      <View style={{ flex: 1 }}><Field title="Max HR" number value={targets.maxHr} set={(maxHr) => change({ ...targets, maxHr })} /></View>
+      <View style={{ flex: 1 }}><Field title="Sessions" number value={targets.sessions} set={(sessions) => change({ ...targets, sessions })} /></View>
+      <View style={{ flex: 1 }}><Field title="Distance (km)" number value={targets.km} set={(km) => change({ ...targets, km })} /></View>
+      <View style={{ flex: 1 }}><Field title="Max HR (bpm)" number value={targets.maxHr} set={(maxHr) => change({ ...targets, maxHr })} /></View>
     </View>}
   </Card>
   <Card title={new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>

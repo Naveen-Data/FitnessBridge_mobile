@@ -105,15 +105,19 @@ export function Label({
   color,
   bold = false,
   muted = false,
+  line = false,
 }: React.PropsWithChildren<{
   size?: number;
   color?: string;
   bold?: boolean;
   muted?: boolean;
+  /** Keep to one line, shrinking the text if needed, so neighbours stay level. */
+  line?: boolean;
 }>) {
   const c = useContext(Theme);
   return (
     <Text
+      {...(line ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 } : {})}
       style={{
         color: color ?? (muted ? c.muted : c.ink),
         fontSize: size,
@@ -141,6 +145,7 @@ export function Card({
         borderRadius: 20,
         flexGrow: 1,
         flexBasis: wide ? 340 : 260,
+        maxWidth: "100%",
       }}
     >
       {title && (
@@ -219,7 +224,7 @@ export function Field({
   const busy = useContext(Busy);
   return (
     <View style={{ gap: 6, flexGrow: 1, minWidth: 85 }}>
-      {!hideTitle && <Label size={13} muted bold>
+      {!hideTitle && <Label size={13} muted bold line>
         {title}
       </Label>}
       <TextInput
@@ -264,7 +269,7 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
       const selected = key === value;
       return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
         style={{ flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
-        <Label size={14} bold color={selected ? c.onAccent : c.muted}>{title}</Label>
+        <Label size={14} bold line color={selected ? c.onAccent : c.muted}>{title}</Label>
       </Pressable>;
     })}
   </View>;
@@ -283,8 +288,8 @@ export function Tile({ title, value, unit = "", hue, action }: { title: string; 
   const c = useContext(Theme);
   return <Pressable accessibilityRole={action ? "button" : undefined} accessibilityLabel={`${title} ${value} ${unit}`} disabled={!action} onPress={action}
     style={{ backgroundColor: c.panel, borderRadius: 18, padding: 15, gap: 6, flexGrow: 1, flexBasis: "28%", minWidth: 96 }}>
-    <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><Label muted size={13} bold>{title}</Label></View>
-    <Label size={22} bold>{value}{!!unit && <Label muted size={13}> {unit}</Label>}</Label>
+    <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><View style={{ flexShrink: 1 }}><Label muted size={13} bold line>{title}</Label></View></View>
+    <Label size={22} bold line>{value}{!!unit && <Label muted size={13}> {unit}</Label>}</Label>
   </Pressable>;
 }
 /** A target bar: name and numbers above, coloured fill below. */
