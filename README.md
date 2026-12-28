@@ -113,6 +113,8 @@ The checks run natively, so they continue with the screen locked.
 
 **Route:** with **Route (GPS): on** (the default for running and cycling) the iPhone records the track, distance, pace, speed and elevation gain, so carry the phone. Ending a workout fills these in, along with duration and average and maximum heart rate. In session history, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
 
+**Training extras:** spoken distance and time each kilometre; auto-pause (standing still is not counted); splits with pace, heart rate and climb; runs matched by route; an effort score from heart-rate zones (set your max HR); weekly targets, streak, calendar, personal records and a route heatmap under **Progress**.
+
 ## Sync Apple Health and Helio Strap
 
 Apple Health is the backup for Zepp. While the server reports Zepp as working, the app uploads only blood oxygen and weight. When Zepp fails, the app turns automatic sync on and uploads the other metrics from the day of the failure.

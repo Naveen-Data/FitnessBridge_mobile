@@ -78,7 +78,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
         {[
           clock(status.workSeconds + status.restSeconds),
           status.distance !== undefined ? (status.distance / 1000).toFixed(2) + " km" : "",
-          status.distance && status.distance >= 50 ? clock(Math.round(((status.workSeconds + status.restSeconds) * 1000) / status.distance)) + " /km" : "",
+          status.distance && status.distance >= 50 ? clock(Math.round(((status.movingSeconds || 0) * 1000) / status.distance)) + " /km" : "",
           status.climb !== undefined ? Math.round(status.climb) + " m up" : "",
           status.averageBpm ? status.averageBpm + " bpm avg" : "",
         ].filter(Boolean).join("  ·  ")}

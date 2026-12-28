@@ -1,0 +1,128 @@
+import type { Workout } from "./data";
+
+// Route points are [latitude, longitude, moving seconds, bpm, metres climbed]; older ones have only the first two.
+type Route = number[][];
+
+export function metres(a: number[], b: number[]) {
+  const rad = Math.PI / 180;
+  const h = Math.sin(((b[0] - a[0]) * rad) / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(((b[1] - a[1]) * rad) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+
+export const clockText = (seconds: number) => Math.floor(Math.round(seconds) / 60) + ":" + String(Math.round(seconds) % 60).padStart(2, "0");
+
+/** Distance covered at each point. Stretched to the recorded total, which thinning the points shortens. */
+function along(route: Route, totalKm?: number) {
+  const at = [0];
+  for (let i = 1; i < route.length; i++) at.push(at[i - 1] + metres(route[i - 1], route[i]));
+  const scale = totalKm && at[at.length - 1] ? (totalKm * 1000) / at[at.length - 1] : 1;
+  return at.map((value) => value * scale);
+}
+
+const timed = (route?: Workout["route"]): route is Route => !!route && route.length > 1 && route[0].length >= 5;
+
+export function splits(workout: Workout) {
+  const route = workout.route;
+  if (!timed(route)) return [];
+  const at = along(route, Number(workout.activityData?.distanceKm) || undefined);
+  const result: { km: number; seconds: number; bpm: number; climb: number }[] = [];
+  let start = 0, startTime = 0;
+  for (let i = 1; i < route.length; i++) {
+    while (at[i] >= (result.length + 1) * 1000 - 1) {
+      const mark = (result.length + 1) * 1000;
+      const share = at[i] === at[i - 1] ? 1 : Math.min(1, (mark - at[i - 1]) / (at[i] - at[i - 1]));
+      const time = route[i - 1][2] + share * (route[i][2] - route[i - 1][2]);
+      const beats = route.slice(start, i + 1).map((point) => point[3]).filter(Boolean);
+      result.push({
+        km: result.length + 1, seconds: time - startTime,
+        bpm: beats.length ? Math.round(beats.reduce((a, b) => a + b, 0) / beats.length) : 0,
+        climb: route[i][4] - route[start][4],
+      });
+      start = i;
+      startTime = time;
+    }
+  }
+  return result;
+}
+
+/** Fastest moving time over any stretch of this length, in seconds. */
+export function bestEffort(workout: Workout, km: number) {
+  const route = workout.route;
+  if (!timed(route)) return null;
+  const at = along(route, Number(workout.activityData?.distanceKm) || undefined);
+  let best: number | null = null;
+  for (let from = 0, to = 0; from < route.length; from++) {
+    while (to < route.length && at[to] - at[from] < km * 1000 - 1) to++;
+    if (to === route.length) break;
+    // The stretch overshoots by up to one point, so count only the asked distance of it.
+    const seconds = ((route[to][2] - route[from][2]) * km * 1000) / Math.max(km * 1000, at[to] - at[from]);
+    if (seconds > 0 && (best === null || seconds < best)) best = seconds;
+  }
+  return best;
+}
+
+/** Edwards training load: minutes in each heart-rate zone, weighted 1 to 5. */
+export function effort(buckets: Record<string, number>, maxHeartRate: number) {
+  let total = 0;
+  for (const [bpm, seconds] of Object.entries(buckets)) {
+    const share = (Number(bpm) + 5) / maxHeartRate;
+    total += seconds * Math.max(0, Math.min(5, Math.floor(share * 10) - 4));
+  }
+  return Math.round(total / 60);
+}
+
+/** Earlier or later sessions over the same course. */
+export function matched(workout: Workout, all: Workout[]) {
+  const route = workout.route;
+  const km = Number(workout.activityData?.distanceKm);
+  if (!route || route.length < 2 || !km) return [];
+  return all.filter((other) => other.id !== workout.id && other.activityType === workout.activityType &&
+    !!other.route && other.route.length > 1 &&
+    metres(route[0], other.route[0]) < 150 && metres(route[route.length - 1], other.route[other.route.length - 1]) < 150 &&
+    Math.abs(Number(other.activityData?.distanceKm) - km) < km * 0.1);
+}
+
+const day = (date: string) => new Date(date + "T12:00:00Z");
+/** The Monday of that date's week. */
+export function weekOf(date: string) {
+  const d = day(date);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+export function week(workouts: Workout[], monday: string) {
+  const inWeek = workouts.filter((workout) => weekOf(workout.date) === monday);
+  return { sessions: inWeek.length, km: inWeek.reduce((sum, workout) => sum + (Number(workout.activityData?.distanceKm) || 0), 0) };
+}
+
+/** Consecutive weeks meeting the session target. The running week counts once it gets there. */
+export function streak(workouts: Workout[], today: string, target: number) {
+  const monday = day(weekOf(today));
+  let count = week(workouts, weekOf(today)).sessions >= target ? 1 : 0;
+  for (;;) {
+    monday.setUTCDate(monday.getUTCDate() - 7);
+    if (week(workouts, monday.toISOString().slice(0, 10)).sessions < target || target < 1) return count;
+    count++;
+  }
+}
+
+export function records(workouts: Workout[]) {
+  const runs = workouts.filter((workout) => workout.activityType === "running");
+  const fastest = (km: number) => {
+    const found = runs.flatMap((workout) => { const s = bestEffort(workout, km); return s === null ? [] : [{ seconds: s, date: workout.date }]; });
+    return found.sort((a, b) => a.seconds - b.seconds)[0];
+  };
+  const longest = (type: string) => workouts.filter((w) => w.activityType === type && Number(w.activityData?.distanceKm) > 0)
+    .sort((a, b) => Number(b.activityData?.distanceKm) - Number(a.activityData?.distanceKm))[0];
+  const lifts = new Map<string, { weight: number; reps: number; date: string }>();
+  for (const workout of workouts) for (const exercise of workout.exercises || []) for (const set of exercise.sets) {
+    const best = lifts.get(exercise.name);
+    if (set.weight > 0 && (!best || set.weight > best.weight || (set.weight === best.weight && set.reps > best.reps))) {
+      lifts.set(exercise.name, { weight: set.weight, reps: set.reps, date: workout.date });
+    }
+  }
+  return {
+    fastest1: fastest(1), fastest5: fastest(5), longestRun: longest("running"), longestRide: longest("cycling"),
+    lifts: [...lifts].sort((a, b) => b[1].weight - a[1].weight),
+  };
+}

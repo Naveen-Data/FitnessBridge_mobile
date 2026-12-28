@@ -8,13 +8,13 @@ interface HealthModule {
   configureSync(url:string,token:string,enabled:boolean,anchors:Record<string,string>):Promise<string|null>
   syncNow():Promise<string>
   startWorkout(activity:string,high:number,low:number,gps:boolean):Promise<void>
-  routeImage(points:number[][],title:string,stats:string):Promise<string>
+  routeImage(routes:number[][][],title:string,stats:string):Promise<string>
   startBreak():Promise<void>
   workoutStatus():Promise<WorkoutStatus|null>
   stopWorkout():Promise<WorkoutStatus|null>
   addListener(event:"bluetoothHeartRate",callback:(event:{bpm:number;rrIntervals:number[]})=>void):{remove():void}
 }
-export type WorkoutStatus = { activity:string; phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string; distance?:number; climb?:number; maxSpeed?:number; averageBpm?:number; maxBpm?:number; route?:number[][]; routeProblem?:string }
+export type WorkoutStatus = { activity:string; phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string; distance?:number; climb?:number; maxSpeed?:number; averageBpm?:number; maxBpm?:number; movingSeconds?:number; heartBuckets?:Record<string,number>; route?:number[][]; routeProblem?:string }
 const optionalHealth = () => Platform.OS === 'ios' ? requireOptionalNativeModule<HealthModule>('FitnessHealth') : null
 function health() {
   const native = optionalHealth()
@@ -34,7 +34,7 @@ export function onHealthSynced(callback:()=>void): () => void {
   return () => subscription.remove()
 }
 export const startWorkout = (activity:string,high:number,low:number,gps:boolean) => health().startWorkout(activity,high,low,gps)
-export const routeImage = (points:number[][],title:string,stats:string) => health().routeImage(points,title,stats)
+export const routeImage = (routes:number[][][],title:string,stats:string) => health().routeImage(routes,title,stats)
 export const startBreak = () => health().startBreak()
 export const workoutStatus = () => optionalHealth()?.workoutStatus() ?? Promise.resolve(null)
 export const stopWorkout = () => health().stopWorkout()

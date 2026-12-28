@@ -1,0 +1,101 @@
+import React, { useEffect, useState } from "react";
+import { Image, Platform, Share, View } from "react-native";
+import { routeImage } from "../health";
+import { localDate, storage, Workout } from "./data";
+import { clockText, metres, records, splits, matched, streak, week, weekOf } from "./metrics";
+import { Button, Card, Field, fmt, Label, row, Theme } from "./ui";
+
+export const defaultTargets = { sessions: "4", km: "10", maxHr: "190" };
+export async function savedTargets() {
+  const saved = await storage.get("trainingTargets");
+  return saved ? { ...defaultTargets, ...JSON.parse(saved) } as typeof defaultTargets : defaultTargets;
+}
+
+/** Splits and earlier runs of the same course, under a session in history. */
+export function SessionExtras({ workout, all }: { workout: Workout; all: Workout[] }) {
+  const c = React.useContext(Theme);
+  const [open, setOpen] = useState(false);
+  const parts = splits(workout);
+  const others = matched(workout, all);
+  const fastest = Math.min(...parts.map((part) => part.seconds));
+  return <>
+    {!!parts.length && <Button secondary title={open ? "Hide splits" : "Show splits"} action={() => setOpen(!open)} />}
+    {open && parts.map((part) => <View key={part.km} style={{ gap: 2 }}>
+      <Label size={12} muted>km {part.km} · {clockText(part.seconds)} /km{part.bpm ? " · " + part.bpm + " bpm" : ""} · {part.climb >= 0 ? "+" : ""}{Math.round(part.climb)} m</Label>
+      {/* Longer bar = faster kilometre. */}
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: c.accent, width: `${Math.round((fastest / part.seconds) * 100)}%` }} />
+    </View>)}
+    {!!others.length && <Label size={12} muted>Same route: {others.slice(0, 5).map((other) => other.date + " " + fmt(other.duration) + " min").join(" · ")}</Label>}
+  </>;
+}
+
+/** Weekly targets, streak, month calendar, personal records and the route heatmap. */
+export function ProgressCard({ workouts }: { workouts: Workout[] }) {
+  const c = React.useContext(Theme);
+  const [targets, setTargets] = useState(defaultTargets);
+  const [heatmap, setHeatmap] = useState("");
+  const [message, setMessage] = useState("");
+  useEffect(() => { void savedTargets().then(setTargets).catch(() => {}); }, []);
+  const change = (next: typeof defaultTargets) => {
+    setTargets(next);
+    void storage.set("trainingTargets", JSON.stringify(next));
+  };
+
+  const today = localDate();
+  const current = week(workouts, weekOf(today));
+  const best = records(workouts);
+  const trained = new Set(workouts.map((workout) => workout.date));
+  const [year, month] = today.split("-").map(Number);
+  const blanks = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const days = new Date(year, month, 0).getDate();
+
+  async function showHeatmap() {
+    const routes = workouts.filter((workout) => (workout.route?.length ?? 0) > 1).map((workout) => workout.route as number[][]);
+    if (!routes.length) { setMessage("No recorded routes yet."); return; }
+    // Keep to the area of the latest route, so one trip elsewhere does not shrink the map to a dot.
+    const home = routes[0][0];
+    const near = routes.filter((route) => metres(home, route[0]) < 20000);
+    setMessage("Drawing the map…");
+    try {
+      setHeatmap(await routeImage(near, "My routes", near.length + (near.length === 1 ? " route" : " routes")));
+      setMessage("");
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Could not draw the map.");
+    }
+  }
+
+  return <Card title="Progress" wide>
+    <Label bold>This week: {current.sessions}/{targets.sessions} sessions · {current.km.toFixed(1)}/{targets.km} km</Label>
+    <Label muted>Streak: {streak(workouts, today, Number(targets.sessions) || 0)} weeks on target</Label>
+    <View style={{ ...row, alignItems: "flex-start" }}>
+      <View style={{ flex: 1 }}><Field title="Sessions / week" number value={targets.sessions} set={(sessions) => change({ ...targets, sessions })} /></View>
+      <View style={{ flex: 1 }}><Field title="Km / week" number value={targets.km} set={(km) => change({ ...targets, km })} /></View>
+      <View style={{ flex: 1 }}><Field title="Max HR" number value={targets.maxHr} set={(maxHr) => change({ ...targets, maxHr })} /></View>
+    </View>
+    <Label bold>{new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Label>
+    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+      {Array.from({ length: blanks + days }, (_, i) => {
+        const number = i - blanks + 1;
+        const done = number > 0 && trained.has(today.slice(0, 8) + String(number).padStart(2, "0"));
+        return <View key={i} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}>
+          <View style={{ width: 28, height: 28, borderRadius: 14, justifyContent: "center", alignItems: "center", backgroundColor: done ? c.accent : "transparent" }}>
+            <Label size={12} bold={done}>{number > 0 ? number : ""}</Label>
+          </View>
+        </View>;
+      })}
+    </View>
+    <Label bold>Personal records</Label>
+    {best.fastest1 && <Label muted>Fastest 1 km: {clockText(best.fastest1.seconds)} · {best.fastest1.date}</Label>}
+    {best.fastest5 && <Label muted>Fastest 5 km: {clockText(best.fastest5.seconds)} · {best.fastest5.date}</Label>}
+    {best.longestRun && <Label muted>Longest run: {String(best.longestRun.activityData?.distanceKm)} km · {best.longestRun.date}</Label>}
+    {best.longestRide && <Label muted>Longest ride: {String(best.longestRide.activityData?.distanceKm)} km · {best.longestRide.date}</Label>}
+    {best.lifts.slice(0, 5).map(([name, lift]) => <Label key={name} muted>{name}: {lift.weight} kg × {lift.reps} · {lift.date}</Label>)}
+    {!best.fastest1 && !best.longestRun && !best.lifts.length && <Label muted>Records appear after you log lifts or record a run.</Label>}
+    {Platform.OS === "ios" && <Button secondary title="Show route heatmap" action={() => void showHeatmap()} />}
+    {!!message && <Label muted>{message}</Label>}
+    {!!heatmap && <>
+      <Image source={{ uri: heatmap }} style={{ width: "100%", aspectRatio: 9 / 16, borderRadius: 14 }} />
+      <Button title="Share" action={() => void Share.share({ url: heatmap })} />
+    </>}
+  </Card>;
+}

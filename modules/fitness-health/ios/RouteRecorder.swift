@@ -4,7 +4,10 @@ import CoreMotion
 /// GPS track of an outdoor workout. Created and used on the main thread.
 final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   private let manager = CLLocationManager()
-  private var points: [CLLocation] = []
+  private var points: [(location: CLLocation, moving: Double, bpm: Int, climb: Double)] = []
+  private(set) var movingSeconds = 0.0
+  private var kmStartedAt = 0.0
+  private var nextKm = 1
   private var startedAt = Date()
   private(set) var recording = false
   private(set) var distance = 0.0
@@ -33,6 +36,9 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   func start() {
     points = []
     distance = 0
+    movingSeconds = 0
+    kmStartedAt = 0
+    nextKm = 1
     maxSpeed = 0
     climb = nil
     lastAltitude = nil
@@ -61,12 +67,15 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     altimeter.stopRelativeAltitudeUpdates()
   }
 
-  /// At most `limit` points as [latitude, longitude], enough to draw the route.
+  /// At most `limit` points as [latitude, longitude, moving seconds, bpm, metres climbed].
   func route(limit: Int = 300) -> [[Double]] {
     let step = max(1, Int((Double(points.count) / Double(limit)).rounded(.up)))
-    return stride(from: 0, to: points.count, by: step).map { index in
-      let c = points[index].coordinate
-      return [(c.latitude * 1e5).rounded() / 1e5, (c.longitude * 1e5).rounded() / 1e5]
+    var picked = Array(stride(from: 0, to: points.count, by: step))
+    if let last = points.indices.last, picked.last != last { picked[picked.count - 1] = last }
+    return picked.map { index in
+      let point = points[index]
+      let c = point.location.coordinate
+      return [(c.latitude * 1e5).rounded() / 1e5, (c.longitude * 1e5).rounded() / 1e5, point.moving.rounded(), Double(point.bpm), point.climb.rounded()]
     }
   }
 
@@ -82,9 +91,23 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     // Drop vague fixes and ones cached from before the workout: they invent distance.
     for location in locations where location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 20 && location.timestamp >= startedAt {
-      if let last = points.last { distance += location.distance(from: last) }
-      points.append(location)
+      if let last = points.last {
+        let gap = location.timestamp.timeIntervalSince(last.location.timestamp)
+        let moved = location.distance(from: last.location)
+        // Auto-pause: below a slow walk you are standing, so neither time nor distance counts.
+        if gap > 0, moved / gap >= 0.5 {
+          movingSeconds += gap
+          distance += moved
+        }
+      }
+      points.append((location, movingSeconds, MainActor.assumeIsolated { WorkoutMonitor.current?.bpm ?? 0 }, climb ?? 0))
       maxSpeed = max(maxSpeed, location.speed)
+      if distance >= Double(nextKm) * 1000 {
+        let split = Int(movingSeconds - kmStartedAt)
+        WorkoutAlerts.shared.announce("\(nextKm) kilometre\(nextKm == 1 ? "" : "s"). Last kilometre \(split / 60) minutes \(split % 60) seconds.")
+        kmStartedAt = movingSeconds
+        nextKm += 1
+      }
     }
   }
 

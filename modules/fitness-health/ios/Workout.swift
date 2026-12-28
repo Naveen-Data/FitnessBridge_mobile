@@ -23,6 +23,8 @@ struct WorkoutMonitor {
   private var heartTotal = 0
   private var heartCount = 0
   private var heartMax = 0
+  /// Readings (about one a second) per 10 bpm, for the effort score.
+  private var heartBuckets: [String: Int] = [:]
   /// One per set: the work, then the rest that followed it.
   private var periods: [(work: TimeInterval, rest: TimeInterval)] = []
 
@@ -42,6 +44,7 @@ struct WorkoutMonitor {
     heartTotal += bpm
     heartCount += 1
     heartMax = max(heartMax, bpm)
+    heartBuckets[String(bpm / 10 * 10), default: 0] += 1
     guard phase == .working ? bpm >= high : bpm <= low && now.timeIntervalSince(phaseStart) >= minRest else {
       crossedSince = nil
       return nil
@@ -80,6 +83,7 @@ struct WorkoutMonitor {
     if heartCount > 0 {
       result["averageBpm"] = Int((Double(heartTotal) / Double(heartCount)).rounded())
       result["maxBpm"] = heartMax
+      result["heartBuckets"] = heartBuckets
     }
     if let lastReading { result["signalAge"] = Int(now.timeIntervalSince(lastReading)) }
     return result
