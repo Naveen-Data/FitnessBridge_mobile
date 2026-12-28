@@ -168,7 +168,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             <DatePicker value={date} set={setDate} />
             <Label size={26} bold>{goal("calories", "kcal", "")}</Label>
             <Label muted>{goal("protein", "g", "protein")} · {goal("carbs", "g", "carbs")} · {goal("fat", "g", "fat")}</Label>
-            {!data.goals.calories && <Label muted size={12}>Set daily targets in Settings to see what is left.</Label>}
+            {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
             {unknown > 0 && <Label muted size={12}>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so the total is low.</Label>}
           </Card>
           <Card title={editing ? "Edit meal" : "Add food"} wide>
