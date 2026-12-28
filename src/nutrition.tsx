@@ -213,7 +213,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
 
             {panel === "custom" && <View style={{ gap: 9 }}>
               <Field title="Food name" value={values.name || ""} set={(value) => setValues({ ...values, name: value })} placeholder="Homemade paneer" />
-              <Field title="Portion size in grams (empty means per 100 g)" number value={values.servingG || ""} set={(value) => setValues({ ...values, servingG: value })} />
+              <Field title="Portion size (g)" placeholder="Empty means per 100 g" number value={values.servingG || ""} set={(value) => setValues({ ...values, servingG: value })} />
               <Label muted size={12}>Enter the values for {values.servingG ? values.servingG + " g" : "100 g"}.</Label>
               {macroKeys.map(([key, title]) => <Field key={key} title={title} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />)}
               <Button title="Create and add" action={createFood} />

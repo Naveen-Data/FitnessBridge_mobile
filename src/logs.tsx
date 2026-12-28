@@ -577,7 +577,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                         <Label bold>{exerciseName}</Label>
                         {count ? <Label size={12} muted>{count}× logged</Label> : null}
                       </View>
-                      {previous && <Label size={12} muted>Last: {previous.sets.map(setText).join(" · ")}</Label>}
+                      {previous && <Label size={12} muted>Last: {previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ")}</Label>}
                     </Pressable>;
                   }) : <View style={{ padding: 14 }}><Label muted>No matching exercise.</Label></View>}
                 </ScrollView>
@@ -588,17 +588,17 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             const previous = move.name ? previousExercise(move.name) : undefined;
             const expanded = expandedExercise === move.name;
             return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpandedExercise(expanded ? null : move.name)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map(setText).join(" · ") : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpandedExercise(expanded ? null : move.name)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ") : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
                 <Label muted>{expanded ? "⌃" : "⌄"}</Label>
               </Pressable>
               {expanded && <>
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 7 }}>
                 <View style={{ ...row, alignItems: "flex-start" }}>
                   <View style={{ width: 20, paddingTop: setIndex ? 13 : 37 }}><Label bold muted>{setIndex + 1}</Label></View>
-                  <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} hideTitle={!!setIndex} picks={moreOpen === index} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
-                  {set.repsRight !== undefined && <ValueSelector title="Right reps" hideTitle={!!setIndex} picks={moreOpen === index} value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
-                  {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
+                  <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
+                  {set.repsRight !== undefined && <ValueSelector title="Right reps" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
+                  {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
                 </View>
                 {moreOpen === index
                   ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Pressable key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} style={{ paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Pressable>)}</ChoiceScroll>
