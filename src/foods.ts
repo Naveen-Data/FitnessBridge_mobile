@@ -26,6 +26,17 @@ export function toItem(ingredient: NonNullable<Meal["ingredients"]>[number]): Pl
   };
 }
 
+/** The product number in a scanned code, or null for a batch number, a web link and the like. */
+export function productCode(text: string, type = "") {
+  // Square codes can wrap it: (01) and 14 digits, or a link with /01/ and the digits.
+  const wrapped = text.match(/^(?:\][A-Za-z]\d)?\x1d?\(?01\)?(\d{14})/) ?? text.match(/\/01\/(\d{8,14})(?!\d)/);
+  const code = wrapped?.[1] ?? text;
+  if (/^\d{8}$/.test(code) && /upc_?e/i.test(type)) return code; // its check digit belongs to the longer form
+  if (!/^(\d{8}|\d{12,14})$/.test(code)) return null;
+  const sum = [...code].reverse().reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+  return sum % 10 ? null : code.replace(/^0(?=\d{13}$)/, "");
+}
+
 /** Form values for one amount as values per 100 g. Without a portion size they already are. */
 export const per100 = (value: number | null, size: number | null, per: string | undefined) =>
   value == null ? null : Math.round(value * (size && per !== "100" ? 100 / size : 1) * 100) / 100;

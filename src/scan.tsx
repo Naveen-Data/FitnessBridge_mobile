@@ -1,22 +1,73 @@
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { BarcodeType, Camera, CameraView, useCameraPermissions } from "expo-camera";
 import React, { useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
+import { Image, KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
+import { productCode } from "./foods";
 import { Button, Field, Label, Link, row, Theme } from "./ui";
+
+// iPhones report UPC-A as EAN-13.
+const barcodeTypes: BarcodeType[] = ["ean13", "ean8", "upc_e", "itf14", "code128", "datamatrix", "qr"];
+let listening: { remove: () => void } | null = null;
+
+/** Open Apple's own scanner. False when it cannot be used, so the caller shows ours. */
+export async function systemScan(onCode: (code: string) => void, onUnusable: () => void) {
+  if (Platform.OS !== "ios" || !CameraView.isModernBarcodeScannerAvailable) return false;
+  if (!(await Camera.requestCameraPermissionsAsync()).granted) return false;
+  listening?.remove(); // left over when the last scan was swiped away
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  const subscription = CameraView.onModernBarcodeScanned(({ data, type }) => {
+    if (listening !== subscription) return;
+    const finish = (then: () => void) => {
+      clearTimeout(giveUp);
+      if (listening !== subscription) return;
+      subscription.remove();
+      listening = null;
+      void CameraView.dismissScanner().finally(then);
+    };
+    const code = productCode(data ?? "", type);
+    if (code) finish(() => onCode(code));
+    // The packet may also have a proper barcode, so leave a moment to find it.
+    else giveUp ??= setTimeout(() => finish(onUnusable), 5000);
+  });
+  listening = subscription;
+  try {
+    await CameraView.launchScanner({ barcodeTypes, isHighlightingEnabled: true });
+    return true;
+  } catch {
+    listening?.remove();
+    listening = null;
+    return false;
+  }
+}
+
+/** The photos of a packet, each with its number and, while they can still change, a Remove link. */
+export function Photos({ photos, remove }: { photos: string[]; remove?: (index: number) => void }) {
+  if (!photos.length) return null;
+  return (
+    <View style={{ ...row, alignItems: "flex-start" }}>
+      {photos.map((uri, index) => <View key={index} style={{ gap: 4, alignItems: "center" }}>
+        <Image source={{ uri }} accessibilityLabel={`Photo ${index + 1}`} style={{ width: 72, height: 96, borderRadius: 10 }} />
+        {remove ? <Link title={`Remove ${index + 1}`} action={() => remove(index)} /> : <Label muted size={12}>Photo {index + 1}</Label>}
+      </View>)}
+    </View>
+  );
+}
 
 type Props = {
   /** "code" reads a barcode; "label" takes photos of the packet. */
   mode: "code" | "label";
   onCode: (code: string) => void;
   onPhotos: (photos: string[]) => void;
+  /** Photos already taken of this packet. */
+  taken: string[];
   close: () => void;
 };
 
-export function Scanner({ mode, onCode, onPhotos, close }: Props) {
+export function Scanner({ mode, onCode, onPhotos, taken, close }: Props) {
   const c = React.useContext(Theme);
   const [permission, ask] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const done = useRef(false);
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState(taken);
   const [taking, setTaking] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -53,12 +104,12 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
         </View>
         <Label muted>{mode === "code" ? "Point the camera at the barcode."
           : !photos.length ? "Fill the frame with the nutrition table, flat and in good light."
-          : photos.length === 1 ? "Got the table. Add the front of the packet for its name, or read it now." : `${photos.length} photos taken.`}</Label>
+          : photos.length === 1 ? "Got the table. Add the front for its name and the side with the barcode, or read it now." : `${photos.length} of 3 photos taken. All of them are read together.`}</Label>
         {permission?.granted
           ? <CameraView ref={camera} style={{ flex: 1, borderRadius: 18, overflow: "hidden" }} facing="back"
-              pictureSize={Platform.OS === "ios" ? "1920x1080" : undefined}
-              barcodeScannerSettings={mode === "code" ? { barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e"] } : undefined}
-              onBarcodeScanned={mode === "code" ? ({ data }) => { if (/^\d{8,14}$/.test(data)) found(data); } : undefined} />
+              pictureSize={Platform.OS === "ios" && mode === "label" ? "1920x1080" : undefined}
+              barcodeScannerSettings={mode === "code" ? { barcodeTypes } : undefined}
+              onBarcodeScanned={mode === "code" ? ({ data, type }) => { const code = productCode(data, type); if (code) found(code); } : undefined} />
           : <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
               <Label>{permission?.canAskAgain === false ? "Camera access is off for FitnessBridge." : "FitnessBridge needs the camera to read packets."}</Label>
               <Button title={permission?.canAskAgain === false ? "Open iPhone Settings" : "Allow camera"} action={() => void (permission?.canAskAgain === false ? Linking.openSettings() : ask())} />
@@ -70,8 +121,9 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
               <Button secondary title="Find" action={() => found(typed.trim())} />
             </View>
           : <>
+              <Photos photos={photos} remove={(index) => setPhotos(photos.filter((_, i) => i !== index))} />
               {permission?.granted && photos.length < 3 && <Button secondary={!!photos.length} title={taking ? "Taking…" : photos.length ? "Take another photo" : "Take photo"} action={() => void take()} />}
-              {!!photos.length && <Button title="Read the label" action={() => onPhotos(photos)} />}
+              {!!photos.length && <Button title={photos.length === 1 ? "Read this photo" : `Read all ${photos.length} photos`} action={() => onPhotos(photos)} />}
             </>}
       </KeyboardAvoidingView>
     </Modal>
