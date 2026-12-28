@@ -40,24 +40,29 @@ export function Targets({ data, save }: Props) {
   ] as const;
   return (
     <Card title="Body & goals">
-      {([["calories", "Daily calories (kcal)"], ["protein", "Daily protein (g)"], ["carbs", "Daily carbs (g)"], ["fat", "Daily fat (g)"]] as const).map(([key, title]) => <Field key={key} title={title} number value={form[key] || ""} set={(v) => set({ ...form, [key]: v })} />)}
-      <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />
       <Label bold>Goal type</Label>
       <View style={{ ...row, flexWrap: "wrap" }}>
         {goalTypes.map(([value, title]) => <Button key={value} title={title} secondary={goalType !== value} action={() => setGoalType(value)} />)}
       </View>
       <Field title="Goal weight (kg)" number value={form.targetWeight || ""} set={(v) => set({ ...form, targetWeight: v })} />
-      <Label muted>Choose a goal type and set your target weight.</Label>
+      {/* Only asked once: it is what BMI needs. */}
+      {!data.goals.heightCm && <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />}
+      {data.goals.currentWeight ? <>
+        <Label bold>{data.goals.calories ? `Each day: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
+        {!!data.goals.calories && <Label muted>{fmt(data.goals.protein)} g protein · {fmt(data.goals.carbs)} g carbs · {fmt(data.goals.fat)} g fat</Label>}
+        <Label muted size={12}>Estimated from your last weight, {fmt(data.goals.currentWeight)} kg, and your recent activity. Update your weight under Nutrition → Trends.</Label>
+      </> : <Label muted>Log your weight once under Nutrition → Trends to get daily targets.</Label>}
       <Button
         title="Save goals"
         action={() =>
           save("goals", () => ({
+            // The server works out the daily intake from these.
             currentWeight: null,
-            calories: form.calories ? numeric(form.calories) : null,
-            protein: form.protein ? numeric(form.protein) : null,
-            carbs: form.carbs ? numeric(form.carbs) : null,
-            fat: form.fat ? numeric(form.fat) : null,
-            heightCm: form.heightCm ? numeric(form.heightCm) : null,
+            calories: null,
+            protein: null,
+            carbs: null,
+            fat: null,
+            heightCm: data.goals.heightCm ?? (form.heightCm ? numeric(form.heightCm) : null),
             targetWeight: form.targetWeight ? numeric(form.targetWeight) : null,
             goalType,
           }))
