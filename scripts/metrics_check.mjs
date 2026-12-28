@@ -1,7 +1,12 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
 import { activityLine, bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
-import { per100 } from "../src/foods.ts";
+import { per100, productCode } from "../src/foods.ts";
+
+assert.deepEqual(
+  ["3017620422003", "3017620422004", "0123456789", "03017620422003", "\x1d0103017620422003172712311012", "(01)03017620422003", "https://id.example/01/03017620422003?17=271231", "https://example.com", "012345678905", "96385074"].map((text) => productCode(text)),
+  ["3017620422003", null, null, "3017620422003", "3017620422003", "3017620422003", "3017620422003", null, "012345678905", "96385074"],
+);
 
 assert.deepEqual([per100(160, 40, "serving"), per100(400, 40, "100"), per100(400, null, undefined), per100(null, 40, "100")], [400, 400, 400, null]);
 

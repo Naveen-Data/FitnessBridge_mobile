@@ -138,7 +138,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     });
   }
   async function scan() {
-    if (!(await systemScan((code) => void findPacket(code)))) setCamera("code");
+    if (!(await systemScan((code) => void findPacket(code), () => fail("That code has no product number in it. Scan the striped barcode, or type the number under it.")))) setCamera("code");
   }
   async function findPacket(code: string) {
     setCamera(null);

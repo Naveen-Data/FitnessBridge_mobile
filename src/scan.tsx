@@ -1,24 +1,34 @@
-import { Camera, CameraView, useCameraPermissions } from "expo-camera";
+import { BarcodeType, Camera, CameraView, useCameraPermissions } from "expo-camera";
 import React, { useRef, useState } from "react";
 import { KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
+import { productCode } from "./foods";
 import { Button, Field, Label, Link, row, Theme } from "./ui";
 
 // iPhones report UPC-A as EAN-13.
-const barcodeTypes = ["ean13" as const, "ean8" as const, "upc_e" as const];
-const isBarcode = (text: string) => /^\d{8,14}$/.test(text);
+const barcodeTypes: BarcodeType[] = ["ean13", "ean8", "upc_e", "itf14", "code128", "datamatrix", "qr"];
 let listening: { remove: () => void } | null = null;
 
 /** Open Apple's own scanner. False when it cannot be used, so the caller shows ours. */
-export async function systemScan(onCode: (code: string) => void) {
+export async function systemScan(onCode: (code: string) => void, onUnusable: () => void) {
   if (Platform.OS !== "ios" || !CameraView.isModernBarcodeScannerAvailable) return false;
   if (!(await Camera.requestCameraPermissionsAsync()).granted) return false;
   listening?.remove(); // left over when the last scan was swiped away
-  listening = CameraView.onModernBarcodeScanned(({ data }) => {
-    if (!listening || !isBarcode(data)) return;
-    listening.remove();
-    listening = null;
-    void CameraView.dismissScanner().finally(() => onCode(data));
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
+  const subscription = CameraView.onModernBarcodeScanned(({ data, type }) => {
+    if (listening !== subscription) return;
+    const finish = (then: () => void) => {
+      clearTimeout(giveUp);
+      if (listening !== subscription) return;
+      subscription.remove();
+      listening = null;
+      void CameraView.dismissScanner().finally(then);
+    };
+    const code = productCode(data ?? "", type);
+    if (code) finish(() => onCode(code));
+    // The packet may also have a proper barcode, so leave a moment to find it.
+    else giveUp ??= setTimeout(() => finish(onUnusable), 5000);
   });
+  listening = subscription;
   try {
     await CameraView.launchScanner({ barcodeTypes, isHighlightingEnabled: true });
     return true;
@@ -50,7 +60,7 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
   function found(code: string) {
     // The camera reports the same barcode many times a second.
     if (done.current) return;
-    if (!isBarcode(code)) { setError("A barcode has 8 to 14 digits."); return; }
+    if (!/^\d{8,14}$/.test(code)) { setError("A barcode has 8 to 14 digits."); return; }
     done.current = true;
     onCode(code);
   }
@@ -84,7 +94,7 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
           ? <CameraView ref={camera} style={{ flex: 1, borderRadius: 18, overflow: "hidden" }} facing="back"
               pictureSize={Platform.OS === "ios" && mode === "label" ? "1920x1080" : undefined}
               barcodeScannerSettings={mode === "code" ? { barcodeTypes } : undefined}
-              onBarcodeScanned={mode === "code" ? ({ data }) => { if (isBarcode(data)) found(data); } : undefined} />
+              onBarcodeScanned={mode === "code" ? ({ data, type }) => { const code = productCode(data, type); if (code) found(code); } : undefined} />
           : <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
               <Label>{permission?.canAskAgain === false ? "Camera access is off for FitnessBridge." : "FitnessBridge needs the camera to read packets."}</Label>
               <Button title={permission?.canAskAgain === false ? "Open iPhone Settings" : "Allow camera"} action={() => void (permission?.canAskAgain === false ? Linking.openSettings() : ask())} />
