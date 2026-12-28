@@ -40,23 +40,24 @@ type Props = {
 /** Live heart-rate strip inside the session form. Limits are remembered per activity. */
 export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
   const c = React.useContext(Theme);
-  const [limits, setLimits] = useState({ high: "160", low: "110" });
+  const [limits, setLimits] = useState({ high: "160", low: "110", gps: false });
   const [message, setMessage] = useState("");
   const { status } = workout;
 
   useEffect(() => {
     let current = true;
     void storage.get("limits_" + activity).then((saved) => {
-      const [high, low] = (saved || "160,110").split(",");
-      if (current) setLimits({ high, low });
+      const [high, low, gps] = (saved || "160,110").split(",");
+      const outdoor = activity === "running" || activity === "cycling";
+      if (current) setLimits({ high, low, gps: gps ? gps === "1" : outdoor });
     });
     return () => { current = false; };
   }, [activity]);
 
   async function start() {
     try {
-      await startWorkout(Math.round(Number(limits.high)) || 0, Math.round(Number(limits.low)) || 0);
-      await storage.set("limits_" + activity, limits.high + "," + limits.low);
+      await startWorkout(activity, Math.round(Number(limits.high)) || 0, Math.round(Number(limits.low)) || 0, limits.gps);
+      await storage.set("limits_" + activity, limits.high + "," + limits.low + "," + (limits.gps ? "1" : "0"));
       setMessage("");
       await workout.refresh();
       onStart();
@@ -73,11 +74,14 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
         {status.problem ?? (status.signalAge === undefined ? "Connecting to the strap…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
       </Label>
       <Label muted>Working {clock(status.workSeconds)} · Resting {clock(status.restSeconds)}</Label>
+      {status.distance !== undefined && <Label bold>{(status.distance / 1000).toFixed(2)} km</Label>}
+      {!!status.routeProblem && <Label color={c.error}>{status.routeProblem}</Label>}
       {status.phase === "working" && <Button title="Start break" action={() => void workout.startBreak()} />}
       <Button title="End workout" secondary action={() => void workout.end().then(onEnd)} />
     </> : <>
       <Field title="Take a break at (bpm)" value={limits.high} set={(high) => setLimits({ ...limits, high })} number />
       <Field title="Back to work at (bpm)" value={limits.low} set={(low) => setLimits({ ...limits, low })} number />
+      <Button title={limits.gps ? "Route (GPS): on" : "Route (GPS): off"} secondary action={() => setLimits({ ...limits, gps: !limits.gps })} />
       <Button title={"Start workout"} action={() => void start()} />
     </>}
     {!!message && <Label muted>{message}</Label>}

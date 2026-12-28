@@ -6,6 +6,7 @@ struct WorkoutMonitor {
   enum Phase: String { case working, resting }
   /// The running workout, shared by the app screen and Siri. Main thread only.
   static var current: WorkoutMonitor?
+  var activity = "strength"
 
   let high: Int
   let low: Int
@@ -64,7 +65,7 @@ struct WorkoutMonitor {
     var all = periods
     if phase == .working { all.append((current, 0)) } else { all[all.count - 1].rest = current }
     var result: [String: Any] = [
-      "phase": phase.rawValue, "bpm": bpm, "phaseSeconds": Int(current),
+      "activity": activity, "phase": phase.rawValue, "bpm": bpm, "phaseSeconds": Int(current),
       "startedAt": startedAt.timeIntervalSince1970,
       "periods": all.map { ["work": Int($0.work), "rest": Int($0.rest)] },
       "workSeconds": Int(all.reduce(0) { $0 + $1.work }),
@@ -72,15 +73,5 @@ struct WorkoutMonitor {
     ]
     if let lastReading { result["signalAge"] = Int(now.timeIntervalSince(lastReading)) }
     return result
-  }
-}
-
-/// What the app target's Siri command may call.
-public enum WorkoutControl {
-  /// False when no workout is running.
-  @MainActor public static func startBreak() -> Bool {
-    guard WorkoutMonitor.current != nil else { return false }
-    WorkoutMonitor.current?.startBreak(at: Date())
-    return true
   }
 }
