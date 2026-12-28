@@ -93,7 +93,7 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
@@ -212,6 +212,9 @@ export function searchNutritionFoods(config: Server, query: string) {
     "nutrition/search?q=" + encodeURIComponent(query),
   );
 }
+
+/** Tokens used today against the server's daily limit. */
+export type AiUsage = { tokens: number; limit: number };
 
 /** A packet's values as printed, to be checked before saving. */
 export type PacketLabel = {

@@ -25,6 +25,7 @@ import {
   storage,
   configureSync,
   syncZeppRecovery,
+  AiUsage,
   packets,
   searchNutritionFoods,
   uploadBluetooth,
@@ -37,12 +38,14 @@ import { readCache, writeCache } from "./src/cache";
 import { Save, Targets, Training } from "./src/logs";
 import { Nutrition } from "./src/nutrition";
 import {
+  Bar,
   Busy,
   Fail,
   Button,
   Card,
   dark,
   Field,
+  fmt,
   grid,
   Icon,
   Label,
@@ -112,6 +115,9 @@ function Fitness() {
   const [messages, setMessages] = useState<{ title: string; reply: CoachReply }[]>(
     [],
   );
+  const [usage, setUsage] = useState<AiUsage | null>(null);
+  const [zeppToken, setZeppToken] = useState("");
+  const [zeppUser, setZeppUser] = useState("");
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const loadSeq = useRef(0);
   const [syncing, setSyncing] = useState(false),
@@ -435,6 +441,24 @@ function Fitness() {
       clear?.();
       setNote("Saved.");
     }, quiet);
+  // After each question, and on opening the tab: labels use tokens too.
+  const aiOn = Boolean(data?.zepp?.ai);
+  useEffect(() => {
+    if (tab !== "Coach" || !aiOn || !config.current) return;
+    request<AiUsage>(config.current, "ai/usage").then(setUsage, () => setUsage(null));
+  }, [tab, aiOn, messages]);
+  function saveZepp() {
+    void run(async () => {
+      if (!zeppToken.trim()) throw new Error("Paste your Zepp token.");
+      const { daysToFetch } = await request<{ daysToFetch: number }>(
+        config.current!, "zepp/login", { token: zeppToken.trim(), ...(zeppUser.trim() ? { userId: zeppUser.trim() } : {}) }, "PUT",
+      );
+      setZeppToken("");
+      setZeppUser("");
+      await reload(config.current!);
+      setNote(daysToFetch ? `Zepp is connected. Fetching ${daysToFetch} missed ${daysToFetch === 1 ? "day" : "days"} in the background.` : "Zepp is connected.");
+    });
+  }
   function ask(period?: "daily" | "weekly") {
     void run(async () => {
       const message = question.trim();
@@ -603,6 +627,7 @@ function Fitness() {
                     Showing Apple Health where Zepp is missing
                     {data.zepp.since ? ", since " + new Date(data.zepp.since).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) + "." : "."}
                   </Label>
+                  {data.zepp.login && tab !== "Settings" && <Link title="Open Settings to update the token" action={() => navigate("Settings")} />}
                 </Card></View>
               )}
               {tab === "Settings" ? (
@@ -652,6 +677,15 @@ function Fitness() {
                       </>
                       )}
                     </Card>
+                    {data?.zepp?.login && (
+                      <Card title="Zepp">
+                        <Label muted>{data.zepp.ok ? "Connected. Paste a new token here when this one expires." : "Paste a new token to reconnect."}</Label>
+                        <Field title="Token" value={zeppToken} set={setZeppToken} secret placeholder="apptoken" />
+                        <Field title="User ID" value={zeppUser} set={setZeppUser} number placeholder="Only for a different account" />
+                        <Label muted size={13}>On a computer, sign in at user.huami.com/privacy/index.html and copy the “apptoken” cookie. The token is checked with Zepp, then stored encrypted on your server.</Label>
+                        <Button title="Check and save" action={saveZepp} />
+                      </Card>
+                    )}
                     <Card title="Apple Health">
                       {!ios ? (
                         <Label muted>
@@ -749,6 +783,9 @@ function Fitness() {
                       />
                       <Button title={busy ? "Looking at your data…" : "Ask coach"} action={() => ask()} />
                       {!data.zepp?.ai && <Label muted size={12}>AI is off on your server, so answers show your numbers only.</Label>}
+                      {aiOn && usage && <Bar title="AI used today" hue="energy" share={usage.tokens / usage.limit}
+                        text={`${usage.tokens && usage.tokens / usage.limit < 0.001 ? "under 0.1" : fmt((usage.tokens / usage.limit) * 100)}%`} />}
+                      {aiOn && usage && <Label muted size={12}>{fmt(usage.tokens)} of {fmt(usage.limit)} tokens. Resets at {new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.</Label>}
                       {!!messages.length && <Link title="Start a new conversation" action={() => setMessages([])} />}
                     </Card>
                   </View>
