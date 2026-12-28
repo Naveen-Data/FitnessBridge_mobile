@@ -20,6 +20,9 @@ struct WorkoutMonitor {
   /// Heart rate is often already low right after a set, so a rest always lasts at least this long.
   var minRest: TimeInterval = 30
   private let startedAt: Date
+  private var heartTotal = 0
+  private var heartCount = 0
+  private var heartMax = 0
   /// One per set: the work, then the rest that followed it.
   private var periods: [(work: TimeInterval, rest: TimeInterval)] = []
 
@@ -36,6 +39,9 @@ struct WorkoutMonitor {
     if let lastReading, now.timeIntervalSince(lastReading) > 5 { crossedSince = nil }
     lastReading = now
     self.bpm = bpm
+    heartTotal += bpm
+    heartCount += 1
+    heartMax = max(heartMax, bpm)
     guard phase == .working ? bpm >= high : bpm <= low && now.timeIntervalSince(phaseStart) >= minRest else {
       crossedSince = nil
       return nil
@@ -71,6 +77,10 @@ struct WorkoutMonitor {
       "workSeconds": Int(all.reduce(0) { $0 + $1.work }),
       "restSeconds": Int(all.reduce(0) { $0 + $1.rest }),
     ]
+    if heartCount > 0 {
+      result["averageBpm"] = Int((Double(heartTotal) / Double(heartCount)).rounded())
+      result["maxBpm"] = heartMax
+    }
     if let lastReading { result["signalAge"] = Int(now.timeIntervalSince(lastReading)) }
     return result
   }

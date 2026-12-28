@@ -42,6 +42,7 @@ public final class FitnessHealthModule: Module {
         if let problem = WorkoutControl.strap.problem { status["problem"] = problem }
         if WorkoutControl.route.recording {
           status["distance"] = WorkoutControl.route.distance
+          if let climb = WorkoutControl.route.climb { status["climb"] = climb }
           if let problem = WorkoutControl.route.problem { status["routeProblem"] = problem }
         }
       }
@@ -52,6 +53,8 @@ public final class FitnessHealthModule: Module {
       MainActor.assumeIsolated {
         if WorkoutControl.route.recording {
           status?["distance"] = WorkoutControl.route.distance
+          status?["maxSpeed"] = WorkoutControl.route.maxSpeed
+          if let climb = WorkoutControl.route.climb { status?["climb"] = climb }
           status?["route"] = WorkoutControl.route.route()
           WorkoutControl.route.stop()
         }

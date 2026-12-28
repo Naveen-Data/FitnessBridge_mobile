@@ -5,6 +5,7 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
+import { workoutStats } from "./stats";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -673,23 +674,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!last) return;
     const duration = Math.round((Date.now() / 1000 - last.startedAt) / 6) / 10;
     setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration, route: last.route });
-    const km = (last.distance || 0) / 1000;
-    if (km >= 0.05) {
-      const pace = Math.round((duration * 60) / km);
-      const found: Record<string, string> = {
-        distanceKm: km.toFixed(2),
-        averagePace: Math.floor(pace / 60) + ":" + String(pace % 60).padStart(2, "0"),
-        averageSpeedKph: ((km * 60) / duration).toFixed(1),
-      };
-      setActivityData((current) => ({ ...Object.fromEntries(Object.entries(found).filter(([key]) => activityFields[activityType]?.some((field) => field.key === key))), ...current }));
-    }
-    setMoves((current) => current.map((move) => ({
-      ...move,
-      sets: move.sets.map(({ period, ...set }) => period === undefined ? set : { ...set, restSeconds: last.periods[period]?.rest }),
-    })));
-    if (activityFields[activityType]?.some((field) => field.key === "durationMin")) {
-      setActivityData((current) => ({ ...current, durationMin: current.durationMin || String(Math.round(duration)) }));
-    }
+    // Measured values fill whatever was not typed in.
+    setActivityData((current) => ({ ...workoutStats(last, duration), ...Object.fromEntries(Object.entries(current).filter(([, value]) => value.trim())) }));
   }
   /** "Set done" also starts the break, so one tap covers both. */
   async function setDone(index: number, setIndex: number) {
@@ -708,11 +694,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!draftSourceId.current) {
       draftSourceId.current = createWorkoutSourceId();
     }
-    const fields = activityFields[activityType] || [];
-    const metrics = Object.fromEntries(fields.flatMap((field) => {
-      const value = activityData[field.key]?.trim();
-      return value ? [[field.key, field.number ? numeric(value) : value]] : [];
-    }));
+    // Measured values are kept even where the activity has no box for them.
+    const numbers = new Set((activityFields[activityType] || []).filter((field) => field.number).map((field) => field.key));
+    ["durationMin", "distanceKm", "averageSpeedKph", "maxSpeedKph", "elevationM", "averageHeartRate", "maxHeartRate"].forEach((key) => numbers.add(key));
+    const metrics = Object.fromEntries(Object.entries(activityData).flatMap(([key, value]) =>
+      value.trim() ? [[key, numbers.has(key) ? numeric(value.trim()) : value.trim()]] : []));
     save(editingWorkoutId === null ? "workouts" : `workouts/${editingWorkoutId}`, () => ({
       date: draftDate || date,
       name: sessionName,
@@ -722,6 +708,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       // Start and length let the server match this to the strap's and Zepp's copy.
       ...(timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : {}),
       ...(data.zepp?.routes && timing?.route?.length ? { route: timing.route } : {}),
+      activityData: metrics,
       ...(activityType === "strength" ? {
         split,
         workoutDay,
@@ -734,7 +721,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             ...(data.zepp ? { workSeconds: set.workSeconds, restSeconds: set.restSeconds } : {}),
           })),
         })),
-      } : { activityData: metrics }),
+      } : {}),
     }), () => {
       setCustomSessionName("");
       setEditingWorkoutId(null);

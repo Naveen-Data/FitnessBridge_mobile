@@ -14,7 +14,7 @@ interface HealthModule {
   stopWorkout():Promise<WorkoutStatus|null>
   addListener(event:"bluetoothHeartRate",callback:(event:{bpm:number;rrIntervals:number[]})=>void):{remove():void}
 }
-export type WorkoutStatus = { activity:string; phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string; distance?:number; route?:number[][]; routeProblem?:string }
+export type WorkoutStatus = { activity:string; phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string; distance?:number; climb?:number; maxSpeed?:number; averageBpm?:number; maxBpm?:number; route?:number[][]; routeProblem?:string }
 const optionalHealth = () => Platform.OS === 'ios' ? requireOptionalNativeModule<HealthModule>('FitnessHealth') : null
 function health() {
   const native = optionalHealth()

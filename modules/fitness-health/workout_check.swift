@@ -17,6 +17,7 @@ import Foundation
     precondition(changes.map { $0.1 } == [.resting, .working])
     let s = m.summary(at: t.addingTimeInterval(90))
     precondition(s["workSeconds"] as? Int == 48 && s["restSeconds"] as? Int == 42, "\(s)")
+    precondition(s["maxBpm"] as? Int == 165 && s["averageBpm"] != nil, "\(s)")
     let periods = s["periods"] as? [[String: Int]]
     precondition(periods == [["work": 21, "rest": 42], ["work": 27, "rest": 0]], "\(s)")
     m.startBreak(at: t.addingTimeInterval(95))

@@ -74,7 +74,15 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
         {status.problem ?? (status.signalAge === undefined ? "Connecting to the strap…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
       </Label>
       <Label muted>Working {clock(status.workSeconds)} · Resting {clock(status.restSeconds)}</Label>
-      {status.distance !== undefined && <Label bold>{(status.distance / 1000).toFixed(2)} km</Label>}
+      <Label bold>
+        {[
+          clock(status.workSeconds + status.restSeconds),
+          status.distance !== undefined ? (status.distance / 1000).toFixed(2) + " km" : "",
+          status.distance && status.distance >= 50 ? clock(Math.round(((status.workSeconds + status.restSeconds) * 1000) / status.distance)) + " /km" : "",
+          status.climb !== undefined ? Math.round(status.climb) + " m up" : "",
+          status.averageBpm ? status.averageBpm + " bpm avg" : "",
+        ].filter(Boolean).join("  ·  ")}
+      </Label>
       {!!status.routeProblem && <Label color={c.error}>{status.routeProblem}</Label>}
       {status.phase === "working" && <Button title="Start break" action={() => void workout.startBreak()} />}
       <Button title="End workout" secondary action={() => void workout.end().then(onEnd)} />

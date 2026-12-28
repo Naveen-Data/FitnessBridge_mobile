@@ -1,4 +1,5 @@
 import CoreLocation
+import CoreMotion
 
 /// GPS track of an outdoor workout. Created and used on the main thread.
 final class RouteRecorder: NSObject, CLLocationManagerDelegate {
@@ -7,6 +8,11 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   private var startedAt = Date()
   private(set) var recording = false
   private(set) var distance = 0.0
+  private(set) var maxSpeed = 0.0  // metres per second
+  // The barometer is far steadier than GPS altitude.
+  private let altimeter = CMAltimeter()
+  private var lastAltitude: Double?
+  private(set) var climb: Double?
 
   var problem: String? {
     switch manager.authorizationStatus {
@@ -27,6 +33,21 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   func start() {
     points = []
     distance = 0
+    maxSpeed = 0
+    climb = nil
+    lastAltitude = nil
+    if CMAltimeter.isRelativeAltitudeAvailable() {
+      altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
+        guard let self, let altitude = data?.relativeAltitude.doubleValue else { return }
+        self.climb = self.climb ?? 0
+        guard let last = self.lastAltitude else { self.lastAltitude = altitude; return }
+        // Count steps of a metre or more, so sensor noise does not add up.
+        if abs(altitude - last) >= 1 {
+          if altitude > last { self.climb! += altitude - last }
+          self.lastAltitude = altitude
+        }
+      }
+    }
     startedAt = Date()
     recording = true
     // "Always" lets a Siri-started workout record with the phone locked.
@@ -37,6 +58,7 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
   func stop() {
     recording = false
     manager.stopUpdatingLocation()
+    altimeter.stopRelativeAltitudeUpdates()
   }
 
   /// At most `limit` points as [latitude, longitude], enough to draw the route.
@@ -62,6 +84,7 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     for location in locations where location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 20 && location.timestamp >= startedAt {
       if let last = points.last { distance += location.distance(from: last) }
       points.append(location)
+      maxSpeed = max(maxSpeed, location.speed)
     }
   }
 
