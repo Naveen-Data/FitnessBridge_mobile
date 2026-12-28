@@ -74,7 +74,6 @@ export type Day = {
   | "restingHeartRate"
   | "hrv"
   | "sleep"
-  | "oxygen"
   | "weight"
   | "volume"
   | "bmi"

@@ -6,7 +6,7 @@ import UserNotifications
 import os
 
 enum Metric: String, CaseIterable {
-  case steps, activeCalories, heartRate, restingHeartRate, hrv, sleep, oxygen, weight, workout
+  case steps, activeCalories, heartRate, restingHeartRate, hrv, sleep, weight, workout
 
   var type: HKSampleType {
     switch self {
@@ -15,7 +15,6 @@ enum Metric: String, CaseIterable {
     case .heartRate: return HKQuantityType(.heartRate)
     case .restingHeartRate: return HKQuantityType(.restingHeartRate)
     case .hrv: return HKQuantityType(.heartRateVariabilitySDNN)
-    case .oxygen: return HKQuantityType(.oxygenSaturation)
     case .weight: return HKQuantityType(.bodyMass)
     case .sleep: return HKCategoryType(.sleepAnalysis)
     case .workout: return HKObjectType.workoutType()
@@ -23,7 +22,7 @@ enum Metric: String, CaseIterable {
   }
 
   // Zepp's API also supplies these, so Apple Health is only their backup.
-  var coveredByZepp: Bool { self != .oxygen && self != .weight }
+  var coveredByZepp: Bool { self != .weight }
 
   var units: (HKUnit, String) {
     switch self {
@@ -31,7 +30,6 @@ enum Metric: String, CaseIterable {
     case .activeCalories: return (.kilocalorie(), "kcal")
     case .heartRate, .restingHeartRate: return (.count().unitDivided(by: .minute()), "bpm")
     case .hrv: return (.secondUnit(with: .milli), "ms")
-    case .oxygen: return (.percent(), "%")
     case .weight: return (.gramUnit(with: .kilo), "kg")
     default: return (.minute(), "min")
     }
@@ -46,7 +44,7 @@ enum Metric: String, CaseIterable {
       "source": sample.sourceRevision.source.bundleIdentifier, "unit": units.1
     ]
     if let q = sample as? HKQuantitySample {
-      row["value"] = q.quantity.doubleValue(for: units.0) * (self == .oxygen ? 100 : 1)
+      row["value"] = q.quantity.doubleValue(for: units.0)
     } else if let sleep = sample as? HKCategorySample {
       let stages = [0:"inBed", 1:"asleep", 2:"awake", 3:"core", 4:"deep", 5:"rem"]
       guard let stage = stages[sleep.value] else { return nil }

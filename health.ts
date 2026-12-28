@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo'
 import { Platform } from 'react-native'
 
-export const metrics = ['steps','activeCalories','heartRate','restingHeartRate','hrv','sleep','oxygen','weight','workout']
+export const metrics = ['steps','activeCalories','heartRate','restingHeartRate','hrv','sleep','weight','workout']
 interface HealthModule {
   addListener(event: "changed",callback:()=>void):{remove():void}
   requestReadAccess():Promise<void>

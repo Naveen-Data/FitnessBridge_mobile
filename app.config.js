@@ -13,7 +13,7 @@ module.exports = ({ config }) => ({
     },
     infoPlist: {
       UIBackgroundModes: ['bluetooth-central', 'audio', 'location'],
-      NSHealthShareUsageDescription: 'Read activity, sleep, heart metrics, oxygen, weight and workouts to sync with your private FitnessBridge server.',
+      NSHealthShareUsageDescription: 'Read activity, sleep, heart metrics, weight and workouts to sync with your private FitnessBridge server.',
       NSLocalNetworkUsageDescription: 'Connect to your FitnessBridge server on your local network.',
       NSLocationWhenInUseUsageDescription: 'Record the route of your outdoor workouts.',
       NSLocationAlwaysAndWhenInUseUsageDescription: 'Record your route when a workout is started by Siri with the screen locked.',
