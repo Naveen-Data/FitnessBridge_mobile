@@ -783,7 +783,7 @@ function Fitness() {
                       />
                       <Button title={busy ? "Looking at your data…" : "Ask coach"} action={() => ask()} />
                       {!data.zepp?.ai && <Label muted size={12}>AI is off on your server, so answers show your numbers only.</Label>}
-                      {aiOn && usage && <Bar title="Free AI allowance today" hue="energy" share={usage.tokens / usage.limit}
+                      {aiOn && usage && <Bar title="AI used today" hue="energy" share={usage.tokens / usage.limit}
                         text={`${usage.tokens && usage.tokens / usage.limit < 0.001 ? "under 0.1" : fmt((usage.tokens / usage.limit) * 100)}%`} />}
                       {aiOn && usage && <Label muted size={12}>{fmt(usage.tokens)} of {fmt(usage.limit)} tokens. Resets at {new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.</Label>}
                       {!!messages.length && <Link title="Start a new conversation" action={() => setMessages([])} />}

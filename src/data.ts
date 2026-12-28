@@ -213,7 +213,7 @@ export function searchNutritionFoods(config: Server, query: string) {
   );
 }
 
-/** Tokens used today against OpenAI's free daily allowance. */
+/** Tokens used today against the server's daily limit. */
 export type AiUsage = { tokens: number; limit: number };
 
 /** A packet's values as printed, to be checked before saving. */
