@@ -79,6 +79,7 @@ function Fitness() {
   const selectedDate = dates[tab];
   const [recoveryStart, setRecoveryStart] = useState<string>();
   const setSelectedDate = (date: string) => setDates((current) => ({ ...current, [tab]: date }));
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
   const [note, setNote] = useState(""),
@@ -164,7 +165,13 @@ function Fitness() {
   }
   function refresh() {
     const s = config.current;
-    if (s) void run(async () => reload(s), true);
+    if (!s) return;
+    // Not through run(): that locks every input, and this fires each time the app is reopened.
+    setRefreshing(true);
+    setError("");
+    reload(s)
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not refresh."))
+      .finally(() => setRefreshing(false));
   }
   async function reload(s: Server) {
     const seq = ++loadSeq.current;
@@ -529,7 +536,7 @@ function Fitness() {
                     {tab === "Coach" ? "AI Coach" : tab === "Today" && selectedDate !== localDate() ? "Daily overview" : tab}
                   </Label>
                 </View>
-                {(busy || syncing) && <ActivityIndicator color={c.accent} />}
+                {(busy || syncing || refreshing) && <ActivityIndicator color={c.accent} />}
                 {current && (
                   <Pressable
                     accessibilityLabel="Refresh data"
