@@ -25,6 +25,7 @@ import {
   storage,
   configureSync,
   syncZeppRecovery,
+  packets,
   searchNutritionFoods,
   uploadBluetooth,
   BluetoothReading,
@@ -46,6 +47,7 @@ import {
   Icon,
   Label,
   light,
+  Link,
   row,
   Segmented,
   Theme,
@@ -440,7 +442,11 @@ function Fitness() {
       const reply = await request<CoachReply>(
         config.current!,
         period ? "reports" : "chat",
-        period ? { period, timeZone: zone() } : { message, timeZone: zone() },
+        period ? { period, timeZone: zone() } : {
+          message, timeZone: zone(),
+          // Older servers refuse the extra field.
+          ...(data?.zepp?.ai ? { history: messages.slice(0, 6).reverse().map((m) => ({ question: m.title, answer: m.reply.text.slice(0, 8000) })) } : {}),
+        },
       );
       setMessages([
         {
@@ -716,7 +722,7 @@ function Fitness() {
               ) : tab === "Training" ? (
                 <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
                   <View style={grid}>
@@ -741,7 +747,9 @@ function Fitness() {
                         set={setQuestion}
                         placeholder="How has my training volume changed?"
                       />
-                      <Button title="Ask coach" action={() => ask()} />
+                      <Button title={busy ? "Looking at your data…" : "Ask coach"} action={() => ask()} />
+                      {!data.zepp?.ai && <Label muted size={12}>AI is off on your server, so answers show your numbers only.</Label>}
+                      {!!messages.length && <Link title="Start a new conversation" action={() => setMessages([])} />}
                     </Card>
                   </View>
                   {messages.map((m, i) => (
