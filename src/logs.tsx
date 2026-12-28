@@ -49,9 +49,9 @@ export function Targets({ data, save }: Props) {
   }
   const intake = <>
       {data.goals.currentWeight ? <>
-        <Label bold>{data.goals.calories ? `Each day: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
+        <Label bold>{data.goals.calories ? `Without a workout: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
         {!!data.goals.calories && <Label muted>{fmt(data.goals.protein)} g protein · {fmt(data.goals.carbs)} g carbs · {fmt(data.goals.fat)} g fat</Label>}
-        <Label muted size={12}>From your weight ({fmt(data.goals.currentWeight)} kg) and recent activity.{data.goals.heightCm && data.goals.age && data.goals.sex ? "" : " Add height, age and sex for a better estimate."}</Label>
+        <Label muted size={12}>From your weight ({fmt(data.goals.currentWeight)} kg) and goal. Each workout adds what it burned to that day.{data.goals.heightCm && data.goals.age && data.goals.sex ? "" : " Add height, age and sex for a better estimate."}</Label>
       </> : <Label muted>Log your weight once under Nutrition → Trends to get daily targets.</Label>}
   </>;
   if (data.goals.goalType && !editing) {
