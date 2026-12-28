@@ -24,6 +24,8 @@ export const dark = {
 };
 export const Theme = createContext(light);
 export const Busy = createContext(false);
+/** Shows a message from a button press. An error left uncaught there closes the app. */
+export const Fail = createContext<(message: string) => void>(() => undefined);
 export const mint = "#bcf78a";
 export const row = {
   flexDirection: "row",
@@ -134,12 +136,19 @@ export function Button({
   secondary?: boolean;
 }) {
   const busy = useContext(Busy),
-    c = useContext(Theme);
+    c = useContext(Theme),
+    fail = useContext(Fail);
   return (
     <Pressable
       accessibilityRole="button"
       disabled={busy}
-      onPress={action}
+      onPress={() => {
+        try {
+          action();
+        } catch (e) {
+          fail(e instanceof Error ? e.message : "Could not complete this action.");
+        }
+      }}
       style={({ pressed }) => ({
         borderRadius: 14,
         paddingVertical: 13,
