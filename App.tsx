@@ -36,6 +36,7 @@ import { Save, Targets, Training } from "./src/logs";
 import { Nutrition } from "./src/nutrition";
 import {
   Busy,
+  Fail,
   Button,
   Card,
   dark,
@@ -512,6 +513,7 @@ function Fitness() {
   return (
     <Theme.Provider value={c}>
       <Busy.Provider value={busy}>
+      <Fail.Provider value={(message) => { setNote(""); setError(message); scroll.current?.scrollTo({ y: 0, animated: true }); }}>
         <SafeAreaView
           style={{
             flex: 1,
@@ -758,6 +760,7 @@ function Fitness() {
           </KeyboardAvoidingView>
           {!desktop && nav}
         </SafeAreaView>
+      </Fail.Provider>
       </Busy.Provider>
     </Theme.Provider>
   );
