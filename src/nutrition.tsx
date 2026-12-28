@@ -4,7 +4,7 @@ import type { NutritionFood, packets, Snapshot } from "./data";
 import { brandText, kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, per100, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
-import { Scanner } from "./scan";
+import { Scanner, systemScan } from "./scan";
 import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void };
@@ -137,6 +137,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setWarnings([]);
     });
   }
+  async function scan() {
+    if (!(await systemScan((code) => void findPacket(code)))) setCamera("code");
+  }
   async function findPacket(code: string) {
     setCamera(null);
     setWarnings([]);
@@ -246,9 +249,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
 
             {!!working && <Label muted>{working}</Label>}
             {panel !== "quick" && <>
-              {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => setCamera("code")} />}
+              {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => void scan()} />}
+              {data.zepp?.barcodes && !working && !packet && !items.length && link("Type the barcode number", () => setCamera("code"))}
               {packet?.food && !working && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
-              {packet?.food && !working && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); setCamera("code"); })}
+              {packet?.food && !working && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); void scan(); })}
               {packet?.food && data.zepp?.ai && !working && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
               <Field title="Search foods" hideTitle value={query} set={setQuery} placeholder="Search roti, oats, or a brand" />
               {!!status && <Label muted>{status}</Label>}

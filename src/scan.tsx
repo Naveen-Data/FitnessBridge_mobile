@@ -1,7 +1,33 @@
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { Camera, CameraView, useCameraPermissions } from "expo-camera";
 import React, { useRef, useState } from "react";
 import { KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
 import { Button, Field, Label, Link, row, Theme } from "./ui";
+
+// iPhones report UPC-A as EAN-13.
+const barcodeTypes = ["ean13" as const, "ean8" as const, "upc_e" as const];
+const isBarcode = (text: string) => /^\d{8,14}$/.test(text);
+let listening: { remove: () => void } | null = null;
+
+/** Open Apple's own scanner. False when it cannot be used, so the caller shows ours. */
+export async function systemScan(onCode: (code: string) => void) {
+  if (Platform.OS !== "ios" || !CameraView.isModernBarcodeScannerAvailable) return false;
+  if (!(await Camera.requestCameraPermissionsAsync()).granted) return false;
+  listening?.remove(); // left over when the last scan was swiped away
+  listening = CameraView.onModernBarcodeScanned(({ data }) => {
+    if (!listening || !isBarcode(data)) return;
+    listening.remove();
+    listening = null;
+    void CameraView.dismissScanner().finally(() => onCode(data));
+  });
+  try {
+    await CameraView.launchScanner({ barcodeTypes, isHighlightingEnabled: true });
+    return true;
+  } catch {
+    listening?.remove();
+    listening = null;
+    return false;
+  }
+}
 
 type Props = {
   /** "code" reads a barcode; "label" takes photos of the packet. */
@@ -24,7 +50,7 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
   function found(code: string) {
     // The camera reports the same barcode many times a second.
     if (done.current) return;
-    if (!/^\d{8,14}$/.test(code)) { setError("A barcode has 8 to 14 digits."); return; }
+    if (!isBarcode(code)) { setError("A barcode has 8 to 14 digits."); return; }
     done.current = true;
     onCode(code);
   }
@@ -56,9 +82,9 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
           : photos.length === 1 ? "Got the table. Add the front of the packet for its name, or read it now." : `${photos.length} photos taken.`}</Label>
         {permission?.granted
           ? <CameraView ref={camera} style={{ flex: 1, borderRadius: 18, overflow: "hidden" }} facing="back"
-              pictureSize={Platform.OS === "ios" ? "1920x1080" : undefined}
-              barcodeScannerSettings={mode === "code" ? { barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e"] } : undefined}
-              onBarcodeScanned={mode === "code" ? ({ data }) => { if (/^\d{8,14}$/.test(data)) found(data); } : undefined} />
+              pictureSize={Platform.OS === "ios" && mode === "label" ? "1920x1080" : undefined}
+              barcodeScannerSettings={mode === "code" ? { barcodeTypes } : undefined}
+              onBarcodeScanned={mode === "code" ? ({ data }) => { if (isBarcode(data)) found(data); } : undefined} />
           : <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
               <Label>{permission?.canAskAgain === false ? "Camera access is off for FitnessBridge." : "FitnessBridge needs the camera to read packets."}</Label>
               <Button title={permission?.canAskAgain === false ? "Open iPhone Settings" : "Allow camera"} action={() => void (permission?.canAskAgain === false ? Linking.openSettings() : ask())} />
