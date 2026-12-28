@@ -1,4 +1,5 @@
 import React, { useContext, useState } from "react";
+import { microLabel } from "./foods";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
@@ -166,7 +167,7 @@ export function Progress({ data, date = localDate() }: { data: Snapshot; date?: 
       })}
       <Label muted>Fiber {fmt(day?.fiber)} g</Label>
       {unknown > 0 && <Label muted>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so these totals are low.</Label>}
-      {!!day?.micronutrients && Object.keys(day.micronutrients).length > 0 && <Label muted>{Object.entries(day.micronutrients).map(([key, value]) => `${fmt(value)} ${key}`).join(" · ")}</Label>}
+      {!!day?.micronutrients && Object.keys(day.micronutrients).length > 0 && <Label muted>{Object.entries(day.micronutrients).map(([key, value]) => microLabel(key, fmt(value))).join(" · ")}</Label>}
       <Label muted>
         Weight {fmt(day?.weight)} / {fmt(data.goals.targetWeight)} kg
       </Label>

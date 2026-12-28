@@ -83,14 +83,14 @@ export type Snapshot = {
   physiologyFrom: string;
   physiologyTo: string;
   days: Day[];
-  meals: (Macros & { id: number; name: string; date: string; mealType?: "breakfast" | "lunch" | "snack" | "dinner"; notes?: string; fiber?: number | null; micronutrients?: Record<string, number>; ingredients?: { name: string; quantity: number; preparation: string; source?: NutritionFood["provider"]; sourceId?: string | null; nutrientsPer100g?: NutritionProfile | null }[] })[];
+  meals: (Macros & { id: number; name: string; date: string; mealType?: "breakfast" | "lunch" | "snack" | "dinner"; notes?: string; fiber?: number | null; micronutrients?: Record<string, number>; ingredients?: { name: string; quantity: number; preparation: string; source?: NutritionFood["provider"]; sourceId?: string | null; nutrientsPer100g?: NutritionProfile | null; servingG?: number | null; servingName?: string | null }[] })[];
   workouts: Workout[];
   goals: Goals;
   zeppCharts: ZeppChart[];
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; ok: boolean; message: string | null; since: string | null };
 export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
 

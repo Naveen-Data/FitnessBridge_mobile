@@ -31,7 +31,8 @@ import {
   localDate,
 } from "./src/data";
 import { Recovery, Today } from "./src/insights";
-import { Nutrition, Save, Targets, Training } from "./src/logs";
+import { Save, Targets, Training } from "./src/logs";
+import { Nutrition } from "./src/nutrition";
 import {
   Busy,
   Button,
@@ -696,7 +697,7 @@ function Fitness() {
               ) : tab === "Training" ? (
                 <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} />
+                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
                   <View style={grid}>
