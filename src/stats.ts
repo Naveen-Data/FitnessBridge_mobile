@@ -2,6 +2,24 @@ import type { WorkoutStatus } from "../health";
 
 const minutesPerKm = (seconds: number) => Math.floor(seconds / 60) + ":" + String(Math.round(seconds) % 60).padStart(2, "0");
 
+const MIN_KM = 0.05;
+
+/** A typed start time ("18:30" or "6:30 pm") on the given day, or nothing if it is not one. */
+export function typedStart(day: string, text: string) {
+  const match = /^\s*(\d{1,2})[:.](\d{2})\s*([ap])?\.?(m\.?)?\s*$/i.exec(text);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2]), half = match[3]?.toLowerCase();
+  if (minute > 59 || (half ? hour < 1 || hour > 12 : hour > 23)) return null;
+  if (half) hour = (hour % 12) + (half === "p" ? 12 : 0);
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date, hour, minute);
+}
+
+/** Why some figures are blank after a GPS workout, or nothing. */
+export const routeNote = (last: WorkoutStatus) =>
+  last.distance !== undefined && last.distance < MIN_KM * 1000 ? "Moved less than 50 m, so pace and speed were left blank." : "";
+
 /** Everything the workout measured, ready for the session's detail fields. */
 export function workoutStats(last: WorkoutStatus, minutes: number): Record<string, string> {
   const stats: Record<string, string> = { durationMin: String(Math.round(minutes)) };
@@ -10,13 +28,16 @@ export function workoutStats(last: WorkoutStatus, minutes: number): Record<strin
   const km = (last.distance || 0) / 1000;
   // Standing still is auto-paused: pace and speed use the time actually moving.
   const moving = (last.movingSeconds || minutes * 60) / 60;
-  if (km >= 0.05) {
+  // With GPS on, distance and climb are real even when tiny; pace and speed are not.
+  if (last.distance !== undefined) {
     stats.distanceKm = km.toFixed(2);
+    if (last.climb !== undefined) stats.elevationM = String(Math.round(last.climb));
+  }
+  if (km >= MIN_KM) {
     stats.movingMin = String(Math.round(moving));
     stats.averagePace = minutesPerKm((moving * 60) / km);
     stats.averageSpeedKph = ((km * 60) / moving).toFixed(1);
     if (last.maxSpeed) stats.maxSpeedKph = (last.maxSpeed * 3.6).toFixed(1);
-    if (last.climb !== undefined) stats.elevationM = String(Math.round(last.climb));
   }
   return stats;
 }

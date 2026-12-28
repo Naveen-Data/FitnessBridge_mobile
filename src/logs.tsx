@@ -5,7 +5,7 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { workoutStats } from "./stats";
+import { routeNote, typedStart, workoutStats } from "./stats";
 import { effort } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import type { WorkoutStatus } from "../health";
@@ -512,6 +512,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   const [customSessionName, setCustomSessionName] = useState("");
   const [editingWorkoutId, setEditingWorkoutId] = useState<number | null>(null);
   const [draftDate, setDraftDate] = useState<string | null>(null);
+  const [startTime, setStartTime] = useState("");
   const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
   const [exerciseSearch, setExerciseSearch] = useState("");
   const [moves, setMoves] = useState<DraftExercise[]>([]);
@@ -560,6 +561,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       setMuscleGroups(draft.muscleGroups);
       setActivityData(draft.activityData);
       setTiming(draft.timing);
+      setStartTime(draft.startTime || "");
       draftSourceId.current = draft.sourceId;
     }).catch(() => {}).finally(() => setDraftLoaded(true));
   }, []);
@@ -567,8 +569,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!draftLoaded) return;
     // The id is stored with the draft, so saving twice can never create two workouts.
     if (hasDraft) draftSourceId.current ||= createWorkoutSourceId();
-    void storage.set("sessionDraft", hasDraft ? JSON.stringify({ date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing, sourceId: draftSourceId.current }) : "");
-  }, [draftLoaded, date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing]);
+    void storage.set("sessionDraft", hasDraft ? JSON.stringify({ date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing, startTime, sourceId: draftSourceId.current }) : "");
+  }, [draftLoaded, date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing, startTime]);
   // Siri can start a workout without the form: fill in its activity and start time.
   React.useEffect(() => {
     const status = live.status;
@@ -664,7 +666,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     const move = moves[index];
     change(index, { ...move, sets: move.sets.map((set, n) => n === setIndex ? { ...set, [field]: value } : set) });
   }
+  const [statsNote, setStatsNote] = useState("");
   function workoutStarted() {
+    setStatsNote("");
     const today = localDate();
     setDraftDate(today);
     setDate(today);
@@ -674,6 +678,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   }
   function workoutEnded(last: WorkoutStatus | null) {
     if (!last) return;
+    setStatsNote(routeNote(last));
     const duration = Math.round((Date.now() / 1000 - last.startedAt) / 6) / 10;
     setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration, route: last.route });
     // Measured values fill whatever was not typed in.
@@ -697,12 +702,23 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   }
   function saveSession() {
     if (activityType === "strength" && !moves.length) throw new Error("Add at least one exercise before saving this strength session.");
+    // Every session needs its time: that is how Zepp's copy of it is recognised.
+    let when = timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : null;
+    if (!when) {
+      // A start recorded by workout mode is used as it is, even if its end was never seen.
+      const start = timing?.startedAt ? new Date(timing.startedAt) : typedStart(draftDate || date, startTime);
+      const minutes = Number(activityData.durationMin);
+      if (!start) throw new Error("Enter the start time, for example 18:30 or 6:30 pm.");
+      if (!(minutes > 0 && minutes <= 1440)) throw new Error("Enter how long the workout lasted, in minutes.");
+      if (start.getTime() > Date.now()) throw new Error("The start time is in the future. Check the date and am/pm.");
+      when = { startedAt: start.toISOString(), duration: minutes };
+    }
     if (!draftSourceId.current) {
       draftSourceId.current = createWorkoutSourceId();
     }
     // Measured values are kept even where the activity has no box for them.
     const numbers = new Set((activityFields[activityType] || []).filter((field) => field.number).map((field) => field.key));
-    ["durationMin", "distanceKm", "averageSpeedKph", "maxSpeedKph", "elevationM", "averageHeartRate", "maxHeartRate", "movingMin", "effort"].forEach((key) => numbers.add(key));
+    ["durationMin", "distanceKm", "averageSpeedKph", "maxSpeedKph", "elevationM", "averageHeartRate", "maxHeartRate", "movingMin", "effort", "calories", "steps", "stepCalories", "stepDistanceKm", "bandAverageHeartRate", "bandMaxHeartRate"].forEach((key) => numbers.add(key));
     const metrics = Object.fromEntries(Object.entries(activityData).flatMap(([key, value]) =>
       value.trim() ? [[key, numbers.has(key) ? numeric(value.trim()) : value.trim()]] : []));
     save(editingWorkoutId === null ? "workouts" : `workouts/${editingWorkoutId}`, () => ({
@@ -712,7 +728,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       sourceId: draftSourceId.current,
       activityType,
       // Start and length let the server match this to the strap's and Zepp's copy.
-      ...(timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : {}),
+      ...when,
       // A server without split support only takes latitude and longitude.
       ...(data.zepp?.routes && timing?.route?.length ? { route: data.zepp.splits ? timing.route : timing.route.map((point) => point.slice(0, 2)) } : {}),
       activityData: metrics,
@@ -731,6 +747,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       } : {}),
     }), () => {
       setCustomSessionName("");
+      setStartTime("");
       setEditingWorkoutId(null);
       setDraftDate(null);
       setMoves([]);
@@ -750,7 +767,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     setEditingWorkoutId(workout.id);
     setDraftDate(workout.date);
     setActivityType(source.activityType || "strength");
-    setCustomSessionName(source.name);
+    // A band-detected session has only Zepp's name: start from the default for the chosen type.
+    setCustomSessionName(manual ? source.name : "");
     setSplit(source.split || "3 Days Split");
     setWorkoutDay(source.workoutDay || "Push");
     setMuscleGroups(source.muscleGroups || defaultGroups[source.workoutDay || "Push"] || []);
@@ -767,6 +785,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     setActivityData(Object.fromEntries(Object.entries(source.activityData || {}).map(([key, value]) => [key, value == null ? "" : String(value)])));
     draftSourceId.current = source.sourceId || `fitnessbridge-edit-${workout.id}`;
     setTiming(source.startedAt ? { startedAt: source.startedAt, duration: source.duration, route: source.route } : null);
+    setStartTime("");
     setExerciseSearch("");
     setExercisePickerOpen(false);
     setExpandedExercise(null);
@@ -779,6 +798,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     setMoves([]);
     setActivityData({});
     setTiming(null);
+    setStartTime("");
     draftSourceId.current = null;
   }
   function mergeSelectedWorkouts() {
@@ -810,6 +830,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
         {activityTypeOpen && <ChoiceScroll>{activityTypes.map((type) => <Button key={type} title={activityTitles[type]} secondary={activityType !== type} action={() => { setActivityType(type); setActivityData({}); setActivityTypeOpen(false); }} />)}</ChoiceScroll>}
 
         {Platform.OS === "ios" && editingWorkoutId === null && <WorkoutControls activity={activityType} workout={live} onStart={workoutStarted} onEnd={workoutEnded} />}
+        {!running && !!statsNote && <Label muted>{statsNote}</Label>}
         {!running && !!timing?.duration && <Label muted>Workout timed: {fmt(timing.duration)} min</Label>}
         {activityType === "strength" ? <>
           <Pressable accessibilityRole="button" onPress={() => setSetupOpen(!setupOpen)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between" }}>
@@ -895,6 +916,12 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             <ChoiceScroll>{field.options.map((option) => <Button key={option} title={option} secondary={activityData[field.key] !== option} action={() => setActivityData({ ...activityData, [field.key]: option })} />)}</ChoiceScroll>
           </View> : <Field key={field.key} title={field.title} number={field.number} value={activityData[field.key] || ""} set={(value) => setActivityData({ ...activityData, [field.key]: value })} multiline={field.key === "notes"} />)}
         </View>}
+        {!running && !timing?.duration && <View style={{ gap: 12 }}>
+          {timing?.startedAt
+            ? <Label muted>Started at {new Date(timing.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Label>
+            : <Field title="Start time (required)" value={startTime} set={setStartTime} placeholder="18:30 or 6:30 pm" />}
+          {!(activityFields[activityType] || []).some((field) => field.key === "durationMin") && <Field title="Duration in minutes (required)" number value={activityData.durationMin || ""} set={(durationMin) => setActivityData({ ...activityData, durationMin })} />}
+        </View>}
         {!running && (editingWorkoutId !== null || !!timing || !!moves.length) && <Button title={editingWorkoutId !== null ? "Cancel editing" : "Discard draft"} secondary action={cancelWorkoutEdit} />}
         {running ? <Label muted>End the workout to save it.</Label> : <Button title={editingWorkoutId === null ? "Save workout" : "Save changes"} action={saveSession} />}
       </Card>
@@ -923,7 +950,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           {!!workout.activityData && Object.entries(workout.activityData).filter(([, value]) => value != null && value !== "").map(([key, value]) => <Label key={key} muted>{key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {String(value)}</Label>)}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             {mergeSelectionOpen && (!selectedActivityType || selectedActivityType === workout.activityType || selectedActivityType === "custom" || workout.activityType === "custom") && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary action={() => selectWorkout(workoutId)} />}
-            <Button title="Edit" secondary action={() => editWorkout(workout)} />
+            <Button title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />
             <Button title="Delete" secondary action={() => setDeleteConfirmId(deleteConfirmId === workoutId ? null : workoutId)} />
           </View>}
           {workout.editable && workoutId !== null && deleteConfirmId === workoutId && <View style={{ ...row, flexWrap: "wrap" }}>
