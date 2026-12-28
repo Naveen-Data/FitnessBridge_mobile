@@ -56,6 +56,10 @@ export function step(item: PlateItem, direction: 1 | -1) {
   return String(Math.round(Math.max(size, (Number(item.grams) || 0) + direction * size) * 10) / 10);
 }
 
+/** Brands arrive as text or a list, sometimes with a language prefix such as "xx:". */
+export const brandText = (brand: unknown) =>
+  [brand || []].flat().join(", ").replace(/^\{|\}$/g, "").replace(/"/g, "").replace(/\b[a-z]{2}:/g, "");
+
 export const microLabel = (key: string, value: string) => {
   const [, name, unit] = key.match(/^(.*?)(Mg|Mcg|G)?$/) || [];
   const words = (name || key).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
