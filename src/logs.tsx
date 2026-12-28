@@ -5,7 +5,7 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { canMerge, oneSided, routeNote, setText, typedStart, volumeOf, workoutStats } from "./stats";
+import { bodyweightMove, canMerge, oneSided, routeNote, setText, typedStart, volumeOf, workoutStats } from "./stats";
 import { effort } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import type { WorkoutStatus } from "../health";
@@ -305,7 +305,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       name: exerciseName,
       sets: previous
         ? previous.sets.map((set) => ({ reps: String(set.reps), ...(set.repsRight != null ? { repsRight: String(set.repsRight) } : {}), weight: String(set.weight), setType: set.setType || "normal" as const }))
-        : empty().sets.map((set) => data.zepp?.sides && oneSided(exerciseName) ? { ...set, repsRight: "" } : set),
+        : empty().sets.map((set) => ({ ...set, ...(data.zepp?.sides && oneSided(exerciseName) ? { repsRight: "" } : {}), ...(bodyweightMove(exerciseName) ? { weight: "0" } : {}) })),
     };
     setMoves([...moves, newMove]);
     setExpandedExercise(exerciseName);
@@ -560,7 +560,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                 <View style={{ ...row, alignItems: "flex-start" }}>
                   <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
                   {set.repsRight !== undefined && <ValueSelector title="Right reps" value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
-                  <ValueSelector title="Load (kg)" value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />
+                  {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => setSetTypeOpen(setTypeOpen === index + ":" + setIndex ? null : index + ":" + setIndex)}><Label size={12} muted>Set type: {set.setType.replace("_", " ")} {setTypeOpen === index + ":" + setIndex ? "⌃" : "⌄"}</Label></Pressable>
                 {running && set.period === undefined && <Button title="Set done" action={() => void setDone(index, setIndex)} />}
@@ -571,6 +571,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                 <Button secondary title="+ Set" action={() => change(index, { ...move, sets: [...move.sets, (({ reps, repsRight, weight, setType }) => ({ reps, ...(repsRight !== undefined ? { repsRight } : {}), weight, setType }))(move.sets[move.sets.length - 1])] })} />
                 {move.sets.length > 1 && <Button secondary title="Remove set" action={() => change(index, { ...move, sets: move.sets.slice(0, -1) })} />}
                 {!!data.zepp?.sides && <Button secondary title={move.sets[0].repsRight === undefined ? "Left and right reps" : "Same reps both sides"} action={() => change(index, { ...move, sets: move.sets.map(({ repsRight, ...set }) => move.sets[0].repsRight === undefined ? { ...set, repsRight: set.reps } : set) })} />}
+                <Button secondary title={move.sets.every((item) => item.weight === "0") ? "Add weight" : "Body weight only"} action={() => change(index, { ...move, sets: move.sets.map((set) => ({ ...set, weight: move.sets.every((item) => item.weight === "0") ? "" : "0" })) })} />
                 <Button secondary title="Remove exercise" action={() => { setMoves(moves.filter((_, n) => n !== index)); setExpandedExercise(null); }} />
               </ChoiceScroll>
               </>}
@@ -615,7 +616,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             <Label>{exercise.name}</Label>
             <Label muted>{exercise.sets.map((set) => setText(set) + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "") + (set.workSeconds != null ? " · work " + clock(set.workSeconds) + ", rest " + clock(set.restSeconds ?? 0) : "")).join("  /  ")}</Label>
           </View>)}
-          {!!workout.exercises?.length && <Label muted>Volume: {fmt(volumeOf(workout.exercises))} kg</Label>}
+          {!!volumeOf(workout.exercises || []) && <Label muted>Volume: {fmt(volumeOf(workout.exercises || []))} kg</Label>}
           {!!workout.activityData && Object.entries(workout.activityData).filter(([, value]) => value != null && value !== "").map(([key, value]) => <Label key={key} muted>{key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {String(value)}</Label>)}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             {mergeSelectionOpen && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary action={() => selectWorkout(workoutId)} />}
