@@ -31,6 +31,7 @@ import {
   localDate,
 } from "./src/data";
 import { Recovery, Today } from "./src/insights";
+import { readCache, writeCache } from "./src/cache";
 import { Save, Targets, Training } from "./src/logs";
 import { Nutrition } from "./src/nutrition";
 import {
@@ -225,11 +226,14 @@ function Fitness() {
   useEffect(() => onHealthSynced(backgroundSync), []);
   async function connect(s: Server, saved = false) {
     let nativeLast: string | null = null;
+    const seq = ++loadSeq.current;
     if (saved) {
       config.current = s;
       setUrl(s.url);
       setToken(s.token);
       setEditingServer(false);
+      const cached = await readCache(s.url);
+      if (cached) setData(cached);
       const enabled = ios && (await storage.get("background")) === s.url;
       const native = await configureNative(s, enabled);
       background.current = !!native && enabled;
@@ -259,8 +263,13 @@ function Fitness() {
       nativeLast = native.last;
     }
     setLast(nativeLast || (stamp?.url === s.url ? stamp.time : ""));
+    // At launch nothing is locked, so a save or another connection may already have newer data.
+    if (saved && (seq !== loadSeq.current || config.current !== s)) return;
     setData(snapshot);
   }
+  useEffect(() => {
+    if (data && config.current) void writeCache(config.current.url, data).catch(() => undefined);
+  }, [data]);
   // The strap streams only during a workout; upload whatever it sends.
   useEffect(() => {
     const stopListening = listenHeartRate((event) => {
@@ -281,14 +290,21 @@ function Fitness() {
   }, []);
 
   useEffect(() => {
-    void run(async () => {
+    // Not through run(): the saved copy is on screen and stays usable while the server answers.
+    void (async () => {
       const saved = await storage.get("server");
-      if (saved) {
+      if (!saved) return;
+      setRefreshing(true);
+      try {
         const s: Server = JSON.parse(saved);
         await connect(server(s.url, s.token), true);
         if (ios) void syncNow();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not reach the server.");
+      } finally {
+        setRefreshing(false);
       }
-    });
+    })();
     let timer: ReturnType<typeof setTimeout>;
     function checkDay(resumed = false) {
       const today = localDate();
