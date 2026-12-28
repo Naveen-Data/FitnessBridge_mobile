@@ -2,7 +2,7 @@ import React, { useContext, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
-import { PhysiologyPoint, Snapshot, localDate, Macros, Workout } from "./data";
+import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Workout } from "./data";
 import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile } from "./ui";
 
 const hues: Record<HistoryKey, Hue> = {
@@ -442,4 +442,37 @@ export function Today({
       {!!last && <Label size={12} muted>Last synced {new Date(last).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</Label>}
     </>
   );
+}
+
+/** The coach's numbers, one short line or bar each. */
+export function CoachReview({ reply }: { reply: CoachReply }) {
+  const c = useContext(Theme);
+  if (!reply.sections) return <Label>{reply.text}</Label>;
+  const hueOf = (key: string): Hue => key === "steps" ? "steps" : key === "activeCalories" ? "energy" : hues[key as HistoryKey] ?? "energy";
+  return <>
+    {!!reply.advice && <Label>{reply.advice}</Label>}
+    <Label muted size={12}>{reply.caption}</Label>
+    {reply.sections.map((section) => <View key={section.title} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 14 }}>
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <Label bold>{section.title}</Label>
+        {reply.weekly && section.days > 0 && <Label muted size={12}>{section.days} of 7 days</Label>}
+      </View>
+      {section.rows.map((item) => item.goal
+        ? <Bar key={item.key} title={item.label} text={`${item.value.split(" ")[0]} / ${item.goal}`} share={item.share ?? 0} hue={hueOf(item.key)} />
+        : <View key={item.key} style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ ...row, gap: 8, flexShrink: 1 }}>
+            <Dot hue={hueOf(item.key)} />
+            <View style={{ flexShrink: 1 }}>
+              <Label size={14}>{item.label}</Label>
+              {reply.weekly && item.days !== section.days && <Label muted size={12}>{item.days} of 7 days</Label>}
+            </View>
+          </View>
+          <View style={{ alignItems: "flex-end" }}>
+            <Label bold>{item.value}</Label>
+            {!!item.change && <Label muted size={12}>{item.change === "same" ? "no change" : item.change}</Label>}
+          </View>
+        </View>)}
+      {!!section.note && <Label muted size={12}>{section.note}</Label>}
+    </View>)}
+  </>;
 }

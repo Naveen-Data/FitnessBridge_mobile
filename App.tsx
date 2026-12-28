@@ -15,6 +15,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { listenHeartRate, onHealthSynced, requestReadAccess, syncHealth } from "./health";
 import {
   load,
+  CoachReply,
   Day,
   PhysiologyPoint,
   request,
@@ -30,7 +31,7 @@ import {
   zone,
   localDate,
 } from "./src/data";
-import { Recovery, Today } from "./src/insights";
+import { CoachReview, Recovery, Today } from "./src/insights";
 import { readCache, writeCache } from "./src/cache";
 import { Save, Targets, Training } from "./src/logs";
 import { Nutrition } from "./src/nutrition";
@@ -106,7 +107,7 @@ function Fitness() {
   const pendingCreates = useRef(new Map<string, string>());
   const [last, setLast] = useState("");
   const [question, setQuestion] = useState("");
-  const [messages, setMessages] = useState<{ title: string; text: string }[]>(
+  const [messages, setMessages] = useState<{ title: string; reply: CoachReply }[]>(
     [],
   );
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -436,7 +437,7 @@ function Fitness() {
     void run(async () => {
       const message = question.trim();
       if (!period && !message) throw new Error("Enter a question.");
-      const { text } = await request<{ text: string }>(
+      const reply = await request<CoachReply>(
         config.current!,
         period ? "reports" : "chat",
         period ? { period, timeZone: zone() } : { message, timeZone: zone() },
@@ -448,7 +449,7 @@ function Fitness() {
               ? "Weekly review"
               : "Daily report"
             : message,
-          text,
+          reply,
         },
         ...messages,
       ]);
@@ -746,7 +747,7 @@ function Fitness() {
                   {messages.map((m, i) => (
                     <View key={i} style={grid}>
                       <Card title={m.title}>
-                        <Label>{m.text}</Label>
+                        <CoachReview reply={m.reply} />
                       </Card>
                     </View>
                   ))}
