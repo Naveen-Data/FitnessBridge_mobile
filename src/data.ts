@@ -35,7 +35,7 @@ export type Goals = Record<keyof Macros, number | null> & {
 };
 export type Exercise = {
   name: string;
-  sets: { reps: number; weight: number; setType?: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number }[];
+  sets: { reps: number; repsRight?: number | null; weight: number; setType?: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number }[];
 };
 export type ActivityType = "strength" | "running" | "hyrox" | "boxing" | "swimming" | "cycling" | "mma" | "custom";
 export type Workout = {
@@ -90,7 +90,7 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; ok: boolean; message: string | null; since: string | null };
 export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
 

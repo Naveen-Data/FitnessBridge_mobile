@@ -132,6 +132,7 @@ export function History({
 export function Progress({ data, date = localDate() }: { data: Snapshot; date?: string }) {
   const c = useContext(Theme);
   const day = data.days.find((d) => d.date === date);
+  const unknown = data.meals.filter((meal) => meal.date === date && meal.calories == null).length;
   return (
     <Card title="Daily intake">
       {macros.map((key) => {
@@ -164,6 +165,7 @@ export function Progress({ data, date = localDate() }: { data: Snapshot; date?: 
         );
       })}
       <Label muted>Fiber {fmt(day?.fiber)} g</Label>
+      {unknown > 0 && <Label muted>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so these totals are low.</Label>}
       {!!day?.micronutrients && Object.keys(day.micronutrients).length > 0 && <Label muted>{Object.entries(day.micronutrients).map(([key, value]) => `${fmt(value)} ${key}`).join(" · ")}</Label>}
       <Label muted>
         Weight {fmt(day?.weight)} / {fmt(data.goals.targetWeight)} kg
