@@ -456,7 +456,6 @@ export function Today({
     ["Resting HR", fmt(day?.restingHeartRate), "bpm"],
     ["HRV", fmt(day?.hrv), "ms"],
     ["Latest HR", fmt(day?.heartRate), "bpm"],
-    ["Oxygen", fmt(day?.oxygen), "%"],
     ["Body weight", fmt(weight), "kg"],
     ["BMI", fmt(bmi), "kg/m²"],
   ];

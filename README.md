@@ -117,7 +117,7 @@ The checks run natively, so they continue with the screen locked.
 
 ## Sync Apple Health and Helio Strap
 
-Apple Health is the backup for Zepp. While the server reports Zepp as working, the app uploads only blood oxygen and weight. When Zepp fails, the app turns automatic sync on and uploads the other metrics from the day of the failure.
+Apple Health is the backup for Zepp. While the server reports Zepp as working, the app uploads only weight. When Zepp fails, the app turns automatic sync on and uploads the other metrics from the day of the failure.
 
 For Zepp readings, enable Apple Health sharing in Zepp and check that a sample appears in Apple's Health app. In FitnessBridge, select **Settings → Apple Health → Request access** and choose the metrics to share. Verify the server first. The initial sync can upload the full readable history of those metrics from all Apple Health sources.
 
