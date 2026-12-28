@@ -5,25 +5,15 @@ import UserNotifications
 
 public final class FitnessHealthModule: Module {
   private let store = HKHealthStore()
-  private var bluetooth: HelioBluetooth?
-
-  private func strap() -> HelioBluetooth {
-    if let bluetooth { return bluetooth }
-    let created = HelioBluetooth { bpm, rr in
-      // Checked here, not in JavaScript, so alerts keep working with the screen locked.
-      if let phase = WorkoutMonitor.current?.add(bpm: bpm, at: Date()) { WorkoutAlerts.shared.send(phase, bpm: bpm) }
-      self.sendEvent("bluetoothHeartRate", ["bpm": bpm, "rrIntervals": rr])
-    }
-    bluetooth = created
-    return created
-  }
-
   public func definition() -> ModuleDefinition {
     Name("FitnessHealth")
     Events("changed", "bluetoothHeartRate")
+    OnCreate { [weak self] in
+      WorkoutControl.onReading = { bpm, rr in self?.sendEvent("bluetoothHeartRate", ["bpm": bpm, "rrIntervals": rr]) }
+    }
 
     // The strap is connected for the length of a workout; there is nothing to press.
-    AsyncFunction("startWorkout") { (high: Int, low: Int, promise: Promise) in
+    AsyncFunction("startWorkout") { (activity: String, high: Int, low: Int, gps: Bool, promise: Promise) in
       guard low > 0, high > low else {
         promise.reject("WORKOUT", "The break limit must be above the return limit.")
         return
@@ -34,22 +24,40 @@ public final class FitnessHealthModule: Module {
             promise.reject("WORKOUT", "Allow notifications for FitnessBridge in iPhone Settings.")
             return
           }
-          WorkoutMonitor.current = WorkoutMonitor(high: high, low: low, start: Date())
-          self.strap().start()
+          WorkoutControl.start(activity: activity, high: high, low: low, gps: gps)
           promise.resolve(nil)
         }
+      }
+    }
+    AsyncFunction("routeImage") { (points: [[Double]], title: String, stats: String, promise: Promise) in
+      Task {
+        do { promise.resolve(try await RouteImage.make(points: points, title: title, stats: stats).absoluteString) }
+        catch { promise.reject("ROUTE", syncMessage(error)) }
       }
     }
     AsyncFunction("startBreak") { () in WorkoutMonitor.current?.startBreak(at: Date()) }.runOnQueue(.main)
     AsyncFunction("workoutStatus") { () -> [String: Any]? in
       guard var status = WorkoutMonitor.current?.summary(at: Date()) else { return nil }
-      if let problem = self.bluetooth?.problem { status["problem"] = problem }
+      MainActor.assumeIsolated {
+        if let problem = WorkoutControl.strap.problem { status["problem"] = problem }
+        if WorkoutControl.route.recording {
+          status["distance"] = WorkoutControl.route.distance
+          if let problem = WorkoutControl.route.problem { status["routeProblem"] = problem }
+        }
+      }
       return status
     }.runOnQueue(.main)
     AsyncFunction("stopWorkout") { () -> [String: Any]? in
-      let status = WorkoutMonitor.current?.summary(at: Date())
+      var status = WorkoutMonitor.current?.summary(at: Date())
+      MainActor.assumeIsolated {
+        if WorkoutControl.route.recording {
+          status?["distance"] = WorkoutControl.route.distance
+          status?["route"] = WorkoutControl.route.route()
+          WorkoutControl.route.stop()
+        }
+      }
       WorkoutMonitor.current = nil
-      self.bluetooth?.stop()
+      MainActor.assumeIsolated { WorkoutControl.strap.stop() }
       return status
     }.runOnQueue(.main)
 
@@ -88,7 +96,7 @@ public final class FitnessHealthModule: Module {
 }
 
 /// Heart rate from the strap. Once started it keeps trying until stopped.
-private final class HelioBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+final class HelioBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   private let onRate: (Int, [Double]) -> Void
   private var central: CBCentralManager!
   private var peripheral: CBPeripheral?

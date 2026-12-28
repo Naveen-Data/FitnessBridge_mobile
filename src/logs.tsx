@@ -1,9 +1,10 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
-import { ActivityType, NutritionFood, Snapshot, storage, localDate } from "./data";
+import { ActivityType, NutritionFood, Snapshot, storage, localDate, Workout } from "./data";
 import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
+import { RouteMap } from "./route";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -532,7 +533,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   const draftSourceId = useRef<string | null>(null);
   const live = useWorkout();
   const running = live.status !== null;
-  const [timing, setTiming] = useState<{ startedAt: string; duration?: number } | null>(null);
+  const [timing, setTiming] = useState<{ startedAt: string; duration?: number; route?: Workout["route"] } | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const hasDraft = Boolean(timing || editingWorkoutId !== null || moves.length || customSessionName || exercisePickerOpen || Object.keys(activityData).length || activityType !== "strength" || setupOpen || workoutDay !== "Push" || split !== "3 Days Split" || muscleGroups !== defaultGroups.Push);
   React.useEffect(() => {
@@ -565,6 +566,18 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (hasDraft) draftSourceId.current ||= createWorkoutSourceId();
     void storage.set("sessionDraft", hasDraft ? JSON.stringify({ date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing, sourceId: draftSourceId.current }) : "");
   }, [draftLoaded, date, activityType, customSessionName, editingWorkoutId, draftDate, moves, split, workoutDay, muscleGroups, activityData, timing]);
+  // Siri can start a workout without the form: fill in its activity and start time.
+  React.useEffect(() => {
+    const status = live.status;
+    if (!draftLoaded || !status || timing || editingWorkoutId !== null) return;
+    void Promise.resolve().then(() => {
+      const today = localDate();
+      setActivityType(status.activity as ActivityType);
+      setDraftDate(today);
+      setDate(today);
+      setTiming({ startedAt: new Date(status.startedAt * 1000).toISOString() });
+    });
+  }, [draftLoaded, live.status?.startedAt]);
   const sameDay = data.workouts.filter((workout) => workout.date === date);
   const lastPage = Math.max(0, Math.ceil(sameDay.length / 10) - 1);
   const historyPage = historyPageState.date === date ? Math.min(historyPageState.page, lastPage) : 0;
@@ -659,7 +672,17 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   function workoutEnded(last: WorkoutStatus | null) {
     if (!last) return;
     const duration = Math.round((Date.now() / 1000 - last.startedAt) / 6) / 10;
-    setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration });
+    setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration, route: last.route });
+    const km = (last.distance || 0) / 1000;
+    if (km >= 0.05) {
+      const pace = Math.round((duration * 60) / km);
+      const found: Record<string, string> = {
+        distanceKm: km.toFixed(2),
+        averagePace: Math.floor(pace / 60) + ":" + String(pace % 60).padStart(2, "0"),
+        averageSpeedKph: ((km * 60) / duration).toFixed(1),
+      };
+      setActivityData((current) => ({ ...Object.fromEntries(Object.entries(found).filter(([key]) => activityFields[activityType]?.some((field) => field.key === key))), ...current }));
+    }
     setMoves((current) => current.map((move) => ({
       ...move,
       sets: move.sets.map(({ period, ...set }) => period === undefined ? set : { ...set, restSeconds: last.periods[period]?.rest }),
@@ -698,6 +721,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       activityType,
       // Start and length let the server match this to the strap's and Zepp's copy.
       ...(timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : {}),
+      ...(data.zepp?.routes && timing?.route?.length ? { route: timing.route } : {}),
       ...(activityType === "strength" ? {
         split,
         workoutDay,
@@ -748,7 +772,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     })));
     setActivityData(Object.fromEntries(Object.entries(source.activityData || {}).map(([key, value]) => [key, value == null ? "" : String(value)])));
     draftSourceId.current = source.sourceId || `fitnessbridge-edit-${workout.id}`;
-    setTiming(source.startedAt ? { startedAt: source.startedAt, duration: source.duration } : null);
+    setTiming(source.startedAt ? { startedAt: source.startedAt, duration: source.duration, route: source.route } : null);
     setExerciseSearch("");
     setExercisePickerOpen(false);
     setExpandedExercise(null);
@@ -896,6 +920,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           <Label muted size={13}>{workout.date} · {activityTitles[workout.activityType || "strength"]}{workout.sources && workout.sources.length > 1 ? ` · Combined: ${workout.sources.join(" + ")}` : ""}</Label>
           <Label bold size={17}>{workout.name}{workout.duration != null ? " · " + fmt(workout.duration) + " min" : ""}</Label>
           {workout.workoutDay ? <Label muted>{workout.split} · {workout.workoutDay}{workout.muscleGroups?.length ? " · " + workout.muscleGroups.join(", ") : ""}</Label> : null}
+          {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
           {workout.exercises?.map((exercise, exerciseIndex) => <View key={exercise.name + exerciseIndex}>
             <Label>{exercise.name}</Label>
             <Label muted>{exercise.sets.map((set) => set.reps + " × " + set.weight + " kg" + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "") + (set.workSeconds != null ? " · work " + clock(set.workSeconds) + ", rest " + clock(set.restSeconds ?? 0) : "")).join("  /  ")}</Label>

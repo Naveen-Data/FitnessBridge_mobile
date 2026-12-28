@@ -7,13 +7,14 @@ interface HealthModule {
   requestReadAccess():Promise<void>
   configureSync(url:string,token:string,enabled:boolean,anchors:Record<string,string>):Promise<string|null>
   syncNow():Promise<string>
-  startWorkout(high:number,low:number):Promise<void>
+  startWorkout(activity:string,high:number,low:number,gps:boolean):Promise<void>
+  routeImage(points:number[][],title:string,stats:string):Promise<string>
   startBreak():Promise<void>
   workoutStatus():Promise<WorkoutStatus|null>
   stopWorkout():Promise<WorkoutStatus|null>
   addListener(event:"bluetoothHeartRate",callback:(event:{bpm:number;rrIntervals:number[]})=>void):{remove():void}
 }
-export type WorkoutStatus = { phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string }
+export type WorkoutStatus = { activity:string; phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string; distance?:number; route?:number[][]; routeProblem?:string }
 const optionalHealth = () => Platform.OS === 'ios' ? requireOptionalNativeModule<HealthModule>('FitnessHealth') : null
 function health() {
   const native = optionalHealth()
@@ -32,7 +33,8 @@ export function onHealthSynced(callback:()=>void): () => void {
   const subscription = native.addListener('changed', callback)
   return () => subscription.remove()
 }
-export const startWorkout = (high:number,low:number) => health().startWorkout(high,low)
+export const startWorkout = (activity:string,high:number,low:number,gps:boolean) => health().startWorkout(activity,high,low,gps)
+export const routeImage = (points:number[][],title:string,stats:string) => health().routeImage(points,title,stats)
 export const startBreak = () => health().startBreak()
 export const workoutStatus = () => optionalHealth()?.workoutStatus() ?? Promise.resolve(null)
 export const stopWorkout = () => health().stopWorkout()
