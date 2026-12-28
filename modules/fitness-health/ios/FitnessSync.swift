@@ -2,6 +2,7 @@ import ExpoModulesCore
 import HealthKit
 import Security
 import UIKit
+import UserNotifications
 import os
 
 enum Metric: String, CaseIterable {
@@ -20,6 +21,9 @@ enum Metric: String, CaseIterable {
     case .workout: return HKObjectType.workoutType()
     }
   }
+
+  // Zepp's API also supplies these, so Apple Health is only their backup.
+  var coveredByZepp: Bool { self != .oxygen && self != .weight }
 
   var units: (HKUnit, String) {
     switch self {
@@ -246,13 +250,19 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
 
   private func syncMetric(_ metric: Metric, expected: SyncConfig, deadline: Date?) async throws -> (uploaded: Int, complete: Bool) {
     let observer = deadline != nil
+    var from: Date?
+    if metric.coveredByZepp {
+      // Zepp is working: upload nothing and leave the position for a later failure.
+      guard let failure = await zeppFailureStart(expected, observer: observer) else { return (0, true) }
+      from = failure
+    }
     var stored = storedAnchor(metric, url: expected.url)
     var uploaded = 0
     while true {
       if let deadline, Date() >= deadline { return (uploaded, false) }
       try checkConfig(expected, observer: observer)
       let anchor = try stored.map { try unarchive($0) }
-      let page = try await fetchPage(metric, anchor: anchor)
+      let page = try await fetchPage(metric, anchor: anchor, from: from)
       let hasMore = page.added.count + page.removed.count >= Self.limit
       let samples = page.added.compactMap(metric.encode)
       let deleted = page.removed.map { $0.uuid.uuidString }
@@ -267,6 +277,23 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
     }
   }
 
+  /// Where the Apple Health backup starts, or nil while Zepp is working. It begins the
+  /// evening before the failure so that day's totals and night are complete.
+  private func zeppFailureStart(_ config: SyncConfig, observer: Bool) async -> Date? {
+    guard let url = URL(string: config.url + "/api/v1/zepp/status") else { return nil }
+    var request = URLRequest(url: url)
+    request.timeoutInterval = observer ? 5 : 15
+    request.setValue("Bearer " + config.token, forHTTPHeaderField: "Authorization")
+    guard let (data, response) = try? await URLSession.shared.data(for: request, delegate: Self.noRedirect),
+      (response as? HTTPURLResponse)?.statusCode == 200,
+      let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      (body["ok"] as? Bool) == false
+    else { return nil }
+    let formatter = ISO8601DateFormatter()
+    let since = (body["since"] as? String).flatMap { formatter.date(from: $0) } ?? Date()
+    return Calendar.current.startOfDay(for: since).addingTimeInterval(-6 * 3600)
+  }
+
   private func checkConfig(_ expected: SyncConfig, observer: Bool) throws {
     guard let current = Keychain.load(), current.url == expected.url, current.token == expected.token else {
       throw SyncError("Server changed. Retry sync.")
@@ -274,9 +301,10 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
     if observer && !current.enabled { throw SyncError("Automatic sync is off.") }
   }
 
-  private func fetchPage(_ metric: Metric, anchor: HKQueryAnchor?) async throws -> (added: [HKSample], removed: [HKDeletedObject], next: Data) {
+  private func fetchPage(_ metric: Metric, anchor: HKQueryAnchor?, from: Date?) async throws -> (added: [HKSample], removed: [HKDeletedObject], next: Data) {
     try await withCheckedThrowingContinuation { continuation in
-      let query = HKAnchoredObjectQuery(type: metric.type, predicate: nil, anchor: anchor, limit: Self.limit) {
+      let predicate = from.map { HKQuery.predicateForSamples(withStart: $0, end: nil) }
+      let query = HKAnchoredObjectQuery(type: metric.type, predicate: predicate, anchor: anchor, limit: Self.limit) {
         _, samples, deleted, next, error in
         guard error == nil, let next,
           let data = try? NSKeyedArchiver.archivedData(withRootObject: next, requiringSecureCoding: true)
@@ -362,6 +390,7 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
 
 public class FitnessHealthAppDelegateSubscriber: ExpoAppDelegateSubscriber {
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+    UNUserNotificationCenter.current().delegate = WorkoutAlerts.shared
     MainActor.assumeIsolated { FitnessSync.shared.startObservers() }
     return true
   }

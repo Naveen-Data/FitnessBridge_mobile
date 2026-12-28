@@ -1,36 +1,57 @@
 import ExpoModulesCore
 import HealthKit
 import CoreBluetooth
+import UserNotifications
 
 public final class FitnessHealthModule: Module {
   private let store = HKHealthStore()
   private var bluetooth: HelioBluetooth?
 
+  private func strap() -> HelioBluetooth {
+    if let bluetooth { return bluetooth }
+    let created = HelioBluetooth { bpm, rr in
+      // Checked here, not in JavaScript, so alerts keep working with the screen locked.
+      if let phase = WorkoutMonitor.current?.add(bpm: bpm, at: Date()) { WorkoutAlerts.shared.send(phase, bpm: bpm) }
+      self.sendEvent("bluetoothHeartRate", ["bpm": bpm, "rrIntervals": rr])
+    }
+    bluetooth = created
+    return created
+  }
+
   public func definition() -> ModuleDefinition {
     Name("FitnessHealth")
-    Events("changed")
-    Events("bluetoothHeartRate", "bluetoothStatus")
+    Events("changed", "bluetoothHeartRate")
 
-    AsyncFunction("scanBluetooth") { () async throws -> [String: Any] in
-      if self.bluetooth == nil {
-        self.bluetooth = HelioBluetooth(
-          onRate: { bpm, rr in self.sendEvent("bluetoothHeartRate", ["bpm": bpm, "rrIntervals": rr]) },
-          onStatus: { state, message in self.sendEvent("bluetoothStatus", ["state": state, "message": message]) }
-        )
+    // The strap is connected for the length of a workout; there is nothing to press.
+    AsyncFunction("startWorkout") { (high: Int, low: Int, promise: Promise) in
+      guard low > 0, high > low else {
+        promise.reject("WORKOUT", "The break limit must be above the return limit.")
+        return
       }
-      return try await self.bluetooth!.scanAndConnect()
-    }
-    AsyncFunction("stopBluetooth") { () in self.bluetooth?.stop() }
-    AsyncFunction("restoreBluetooth") { () -> Bool in
-      if self.bluetooth == nil {
-        self.bluetooth = HelioBluetooth(
-          onRate: { bpm, rr in self.sendEvent("bluetoothHeartRate", ["bpm": bpm, "rrIntervals": rr]) },
-          onStatus: { state, message in self.sendEvent("bluetoothStatus", ["state": state, "message": message]) }
-        )
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        DispatchQueue.main.async {
+          guard granted else {
+            promise.reject("WORKOUT", "Allow notifications for FitnessBridge in iPhone Settings.")
+            return
+          }
+          WorkoutMonitor.current = WorkoutMonitor(high: high, low: low, start: Date())
+          self.strap().start()
+          promise.resolve(nil)
+        }
       }
-      self.bluetooth!.reconnectLastPeripheral()
-      return self.bluetooth!.hasConnection
     }
+    AsyncFunction("startBreak") { () in WorkoutMonitor.current?.startBreak(at: Date()) }.runOnQueue(.main)
+    AsyncFunction("workoutStatus") { () -> [String: Any]? in
+      guard var status = WorkoutMonitor.current?.summary(at: Date()) else { return nil }
+      if let problem = self.bluetooth?.problem { status["problem"] = problem }
+      return status
+    }.runOnQueue(.main)
+    AsyncFunction("stopWorkout") { () -> [String: Any]? in
+      let status = WorkoutMonitor.current?.summary(at: Date())
+      WorkoutMonitor.current = nil
+      self.bluetooth?.stop()
+      return status
+    }.runOnQueue(.main)
 
     AsyncFunction("requestReadAccess") { (promise: Promise) in
       guard HKHealthStore.isHealthDataAvailable() else {
@@ -66,21 +87,28 @@ public final class FitnessHealthModule: Module {
   }
 }
 
+/// Heart rate from the strap. Once started it keeps trying until stopped.
 private final class HelioBluetooth: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   private let onRate: (Int, [Double]) -> Void
-  private let onStatus: (String, String) -> Void
   private var central: CBCentralManager!
   private var peripheral: CBPeripheral?
-  private var continuation: CheckedContinuation<[String: Any], Error>?
-  private var timeout: DispatchWorkItem?
+  private var watchdog: Timer?
+  private var lastReading = Date.distantPast
+  private var wanted = false
   private let hrService = CBUUID(string: "180D")
   private let hrMeasurement = CBUUID(string: "2A37")
-  private let deviceName = "helio"
-  var hasConnection: Bool { peripheral?.state == .connected }
+  private let savedStrap = "fitness.strap"
 
-  init(onRate: @escaping (Int, [Double]) -> Void, onStatus: @escaping (String, String) -> Void) {
+  var problem: String? {
+    switch central.state {
+    case .poweredOff: return "Turn on Bluetooth."
+    case .unauthorized: return "Allow Bluetooth for FitnessBridge in iPhone Settings."
+    default: return nil
+    }
+  }
+
+  init(onRate: @escaping (Int, [Double]) -> Void) {
     self.onRate = onRate
-    self.onStatus = onStatus
     super.init()
     central = CBCentralManager(
       delegate: self,
@@ -89,88 +117,88 @@ private final class HelioBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
     )
   }
 
-  func scanAndConnect() async throws -> [String: Any] {
-    if central.state != .poweredOn {
-      throw NSError(domain: "FitnessBluetooth", code: 1, userInfo: [NSLocalizedDescriptionKey: "Turn on Bluetooth and try again."])
-    }
-    onStatus("scanning", "Looking for Helio Strap")
-    central.scanForPeripherals(withServices: [hrService], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-    return try await withCheckedThrowingContinuation { continuation in
-      self.continuation = continuation
-      let item = DispatchWorkItem { [weak self] in
-        guard let self, let continuation = self.continuation else { return }
-        self.continuation = nil
-        self.central.stopScan()
-        continuation.resume(throwing: NSError(domain: "FitnessBluetooth", code: 2, userInfo: [NSLocalizedDescriptionKey: "Helio Strap not found. Wake the strap and try again."]))
+  func start() {
+    wanted = true
+    watchdog?.invalidate()
+    // No reading for a while, whatever the cause: start the connection over.
+    watchdog = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+      guard let self, Date().timeIntervalSince(self.lastReading) > 20 else { return }
+      if let peripheral = self.peripheral, peripheral.state == .connected {
+        self.central.cancelPeripheralConnection(peripheral)  // reconnects on disconnect
+      } else {
+        self.connect()
       }
-      timeout = item
-      DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: item)
     }
+    connect()
   }
 
+  func stop() {
+    wanted = false
+    watchdog?.invalidate()
+    watchdog = nil
+    guard central.state == .poweredOn else { return }
+    central.stopScan()
+    if let peripheral { central.cancelPeripheralConnection(peripheral) }
+  }
+
+  private func connect() {
+    guard wanted, central.state == .poweredOn else { return }  // retried when Bluetooth is ready
+    if peripheral == nil {
+      let saved = UserDefaults.standard.string(forKey: savedStrap).flatMap(UUID.init(uuidString:))
+      // A strap another app already holds does not advertise, so ask iOS for it too.
+      peripheral = saved.flatMap { central.retrievePeripherals(withIdentifiers: [$0]).first }
+        ?? central.retrieveConnectedPeripherals(withServices: [hrService]).first { isStrap($0.name) }
+    }
+    guard let peripheral else {
+      central.scanForPeripherals(withServices: [hrService])
+      return
+    }
+    peripheral.delegate = self
+    // A pending connect has no timeout: it completes when the strap is back in range.
+    if peripheral.state == .connected { peripheral.discoverServices([hrService]) }
+    else { central.connect(peripheral) }
+  }
+
+  private func isStrap(_ name: String?) -> Bool { name?.lowercased().contains("helio") == true }
+
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
-    if central.state != .poweredOn { onStatus("unavailable", "Bluetooth is unavailable or turned off.") }
+    if wanted { connect() } else { stop() }  // drops a link restored from an earlier launch
   }
 
   func centralManager(_ central: CBCentralManager, willRestoreState dict: [String : Any]) {
-    if let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],
-       let peripheral = restored.first {
-      self.peripheral = peripheral
-      peripheral.delegate = self
-      onStatus("connected", "Restored Bluetooth connection.")
-      if let service = peripheral.services?.first(where: { $0.uuid == hrService }) {
-        peripheral.discoverCharacteristics([hrMeasurement], for: service)
-      } else {
-        peripheral.discoverServices([hrService])
-      }
-    }
+    peripheral = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral])?.first
+    peripheral?.delegate = self
   }
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-    let names = [peripheral.name, advertisementData[CBAdvertisementDataLocalNameKey] as? String].compactMap { $0?.lowercased() }
-    guard names.contains(where: { $0.contains(deviceName) }) else { return }
+    guard isStrap(peripheral.name) || isStrap(advertisementData[CBAdvertisementDataLocalNameKey] as? String) else { return }
     central.stopScan()
     self.peripheral = peripheral
-    peripheral.delegate = self
-    onStatus("connecting", "Connecting to Helio Strap")
-    central.connect(peripheral)
+    connect()
   }
 
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-    onStatus("connected", "Connected. Discovering heart-rate service.")
+    UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: savedStrap)
     peripheral.discoverServices([hrService])
   }
 
   func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-    fail(error ?? NSError(domain: "FitnessBluetooth", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not connect to strap."]))
+    connect()
   }
 
   func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-    onStatus("disconnected", "Bluetooth connection ended.")
+    connect()
   }
 
+  // A failure here leaves no readings, so the watchdog reconnects.
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-    guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == hrService }) else {
-      fail(error ?? NSError(domain: "FitnessBluetooth", code: 4, userInfo: [NSLocalizedDescriptionKey: "Strap does not expose the standard heart-rate service."]))
-      return
-    }
+    guard let service = peripheral.services?.first(where: { $0.uuid == hrService }) else { return }
     peripheral.discoverCharacteristics([hrMeasurement], for: service)
   }
 
   func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-    guard error == nil, let characteristic = service.characteristics?.first(where: { $0.uuid == hrMeasurement }) else {
-      fail(error ?? NSError(domain: "FitnessBluetooth", code: 5, userInfo: [NSLocalizedDescriptionKey: "Heart-rate measurement characteristic is unavailable."]))
-      return
-    }
-    if !characteristic.isNotifying {
-      peripheral.setNotifyValue(true, for: characteristic)
-    }
-    timeout?.cancel()
-    if let continuation {
-      self.continuation = nil
-      continuation.resume(returning: ["name": peripheral.name ?? "Helio Strap", "identifier": peripheral.identifier.uuidString])
-    }
-    onStatus("connected", "Listening for heart-rate measurements.")
+    guard let characteristic = service.characteristics?.first(where: { $0.uuid == hrMeasurement }) else { return }
+    peripheral.setNotifyValue(true, for: characteristic)
   }
 
   func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -195,34 +223,8 @@ private final class HelioBluetooth: NSObject, CBCentralManagerDelegate, CBPeriph
         offset += 2
       }
     }
+    lastReading = Date()
     onRate(bpm, rr)
   }
 
-  func stop() {
-    timeout?.cancel()
-    central.stopScan()
-    if let peripheral { central.cancelPeripheralConnection(peripheral) }
-    onStatus("stopped", "Bluetooth monitoring stopped.")
-  }
-
-  private func fail(_ error: Error) {
-    timeout?.cancel()
-    if let continuation {
-      self.continuation = nil
-      continuation.resume(throwing: error)
-    }
-    onStatus("error", error.localizedDescription)
-  }
-
-  func reconnectLastPeripheral() {
-    guard central.state == .poweredOn else { return }
-    if let peripheral, peripheral.state != .disconnected {
-      if peripheral.state == .connected {
-        peripheral.discoverServices([hrService])
-      }
-      return
-    }
-    central.scanForPeripherals(withServices: [hrService], options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-    onStatus("scanning", "Looking for the strap in the background.")
-  }
 }

@@ -35,7 +35,7 @@ export type Goals = Record<keyof Macros, number | null> & {
 };
 export type Exercise = {
   name: string;
-  sets: { reps: number; weight: number; setType?: "normal" | "warm_up" | "drop_set" | "failure" }[];
+  sets: { reps: number; weight: number; setType?: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number }[];
 };
 export type ActivityType = "strength" | "running" | "hyrox" | "boxing" | "swimming" | "cycling" | "mma" | "custom";
 export type Workout = {
@@ -50,6 +50,7 @@ export type Workout = {
   sourceRecords?: Record<string, unknown>[];
   activityType?: ActivityType;
   exercises?: Exercise[];
+  startedAt?: string | null;
   duration?: number;
   split?: string | null;
   workoutDay?: string | null;
@@ -86,7 +87,9 @@ export type Snapshot = {
   goals: Goals;
   zeppCharts: ZeppChart[];
   physiology: PhysiologyPoint[];
+  zepp?: ZeppStatus | null;
 };
+export type ZeppStatus = { ok: boolean; message: string | null; since: string | null };
 export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
 
@@ -202,7 +205,7 @@ export async function load(config: Server): Promise<Snapshot> {
   const from = new Date(`${toDate}T12:00:00`);
   from.setDate(from.getDate() - 29);
   const fromDate = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
-  const [days, meals, workouts, goals, zeppCharts, physiology] = await Promise.all([
+  const [days, meals, workouts, goals, zeppCharts, physiology, zepp] = await Promise.all([
     request<Snapshot["days"]>(
       config,
       "trends?days=30&date=" + toDate + "&" + query,
@@ -212,8 +215,10 @@ export async function load(config: Server): Promise<Snapshot> {
     request<Goals>(config, "goals"),
     request<ZeppChart[]>(config, `zepp/charts?fromDate=${fromDate}&toDate=${toDate}`),
     request<PhysiologyPoint[]>(config, `charts/physiology?fromDate=${fromDate}&toDate=${toDate}&timeZone=${encodeURIComponent(zone())}`),
+    // Older servers have no status route; that is not an error.
+    request<ZeppStatus>(config, "zepp/status").catch(() => null),
   ]);
-  return { days, meals, workouts, goals, zeppCharts, physiology, physiologyFrom: fromDate, physiologyTo: toDate };
+  return { days, meals, workouts, goals, zeppCharts, physiology, zepp, physiologyFrom: fromDate, physiologyTo: toDate };
 }
 
 export async function configureSync(config: Server, enabled: boolean) {

@@ -7,12 +7,13 @@ interface HealthModule {
   requestReadAccess():Promise<void>
   configureSync(url:string,token:string,enabled:boolean,anchors:Record<string,string>):Promise<string|null>
   syncNow():Promise<string>
-  scanBluetooth():Promise<{name:string;identifier:string}>
-  stopBluetooth():Promise<void>
-  restoreBluetooth():Promise<boolean>
+  startWorkout(high:number,low:number):Promise<void>
+  startBreak():Promise<void>
+  workoutStatus():Promise<WorkoutStatus|null>
+  stopWorkout():Promise<WorkoutStatus|null>
   addListener(event:"bluetoothHeartRate",callback:(event:{bpm:number;rrIntervals:number[]})=>void):{remove():void}
-  addListener(event:"bluetoothStatus",callback:(event:{state:string;message:string})=>void):{remove():void}
 }
+export type WorkoutStatus = { phase:'working'|'resting'; bpm:number; phaseSeconds:number; workSeconds:number; restSeconds:number; startedAt:number; periods:{work:number;rest:number}[]; signalAge?:number; problem?:string }
 const optionalHealth = () => Platform.OS === 'ios' ? requireOptionalNativeModule<HealthModule>('FitnessHealth') : null
 function health() {
   const native = optionalHealth()
@@ -31,12 +32,13 @@ export function onHealthSynced(callback:()=>void): () => void {
   const subscription = native.addListener('changed', callback)
   return () => subscription.remove()
 }
-export const scanBluetooth = () => health().scanBluetooth()
-export const stopBluetooth = () => health().stopBluetooth()
-export const restoreBluetooth = () => health().restoreBluetooth()
-export function listenBluetooth(onRate:(event:{bpm:number;rrIntervals:number[]})=>void,onStatus:(event:{state:string;message:string})=>void) {
-  const native = health()
-  const rate = native.addListener("bluetoothHeartRate",onRate)
-  const status = native.addListener("bluetoothStatus",onStatus)
-  return () => { rate.remove(); status.remove() }
+export const startWorkout = (high:number,low:number) => health().startWorkout(high,low)
+export const startBreak = () => health().startBreak()
+export const workoutStatus = () => optionalHealth()?.workoutStatus() ?? Promise.resolve(null)
+export const stopWorkout = () => health().stopWorkout()
+export function listenHeartRate(callback:(event:{bpm:number;rrIntervals:number[]})=>void): () => void {
+  const native = optionalHealth()
+  if (!native) return () => {}
+  const subscription = native.addListener("bluetoothHeartRate",callback)
+  return () => subscription.remove()
 }
