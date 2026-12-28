@@ -109,8 +109,13 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       return body({ ...macros, name: name.trim() || cap(mealType) + " (quick add)", ingredients: [] });
     });
   }
+  /** Take the latest helping of this food off the plate. */
+  const unplate = (food: NutritionFood) => setItems((current) => {
+    const last = current.map((item) => item.food.sourceId).lastIndexOf(food.sourceId);
+    return current.filter((_, index) => index !== last);
+  });
   /** A packet or a recipe usually gives values per portion, so convert them to per 100 g. */
-  function createFood() {
+  function createFood(log: boolean) {
     const size = optional(values.servingG);
     const value = (key: string) => per100(optional(values[key]), size, values.per);
     const profile = { caloriesKcal: value("calories"), proteinG: value("protein"), carbsG: value("carbs"), fatG: value("fat"), fiberG: value("fiber"), micronutrients: {} };
@@ -121,8 +126,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       return { name: title, nutrientsPer100g: profile, ...(brand ? { brand } : {}), ...(packet ? { barcode: packet.code } : {}), ...(data.zepp?.portions && size ? { servingG: size } : {}) };
     }, () => {
       // Corrected values replace the ones the scan put on the plate.
-      if (packet?.food) setItems((current) => current.filter(({ food }) => food.sourceId !== packet.food!.sourceId));
-      add({
+      if (packet?.food) unplate(packet.food);
+      if (log) add({
         food: { id: "custom:" + sourceId, provider: "custom", sourceId, name: title, brand, basis: "per_100g", servingG: size, nutrients: profile },
         grams: String(size || 100), preparation: "as entered", ...(size ? { servingG: size, servingName: "serving" } : {}),
       });
@@ -242,6 +247,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {!!working && <Label muted>{working}</Label>}
             {panel !== "quick" && <>
               {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => setCamera("code")} />}
+              {packet?.food && !working && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
+              {packet?.food && !working && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); setCamera("code"); })}
               {packet?.food && data.zepp?.ai && !working && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
               <Field title="Search foods" hideTitle value={query} set={setQuery} placeholder="Search roti, oats, or a brand" />
               {!!status && <Label muted>{status}</Label>}
@@ -273,7 +280,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={(per) => setValues({ ...values, per })} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
               <Label muted size={12}>Enter the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>
               {macroKeys.map(([key, title]) => <Field key={key} title={title} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />)}
-              <Button title="Create and add" action={createFood} />
+              <Button title="Save and add to meal" action={() => createFood(true)} />
+              <Button secondary title="Save only, don't log" action={() => createFood(false)} />
             </View>}
 
             {panel === "quick" && <View style={{ gap: 9 }}>
