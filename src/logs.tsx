@@ -32,6 +32,7 @@ export function Targets({ data, save }: Props) {
     ),
   );
   const [goalType, setGoalType] = useState(data.goals.goalType || "maintain");
+  const [sex, setSex] = useState(data.goals.sex || null);
   const goalTypes = [
     ["lose_weight", "Lose weight"],
     ["maintain", "Maintain"],
@@ -45,12 +46,18 @@ export function Targets({ data, save }: Props) {
         {goalTypes.map(([value, title]) => <Button key={value} title={title} secondary={goalType !== value} action={() => setGoalType(value)} />)}
       </View>
       <Field title="Goal weight (kg)" number value={form.targetWeight || ""} set={(v) => set({ ...form, targetWeight: v })} />
-      {/* Only asked once: it is what BMI needs. */}
-      {!data.goals.heightCm && <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />}
+      <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />
+      {!!data.zepp?.profile && <>
+        <Field title="Age (years)" number value={form.age || ""} set={(v) => set({ ...form, age: v })} />
+        <Label bold>Sex</Label>
+        <View style={{ ...row, flexWrap: "wrap" }}>
+          {(["male", "female"] as const).map((value) => <Button key={value} title={value === "male" ? "Male" : "Female"} secondary={sex !== value} action={() => setSex(value)} />)}
+        </View>
+      </>}
       {data.goals.currentWeight ? <>
         <Label bold>{data.goals.calories ? `Each day: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
         {!!data.goals.calories && <Label muted>{fmt(data.goals.protein)} g protein · {fmt(data.goals.carbs)} g carbs · {fmt(data.goals.fat)} g fat</Label>}
-        <Label muted size={12}>Estimated from your last weight, {fmt(data.goals.currentWeight)} kg, and your recent activity. Update your weight under Nutrition → Trends.</Label>
+        <Label muted size={12}>Estimated from your last weight, {fmt(data.goals.currentWeight)} kg, {data.goals.heightCm && data.goals.age && data.goals.sex ? "your height, age, sex" : "a rough figure until height, age and sex are filled in,"} and your recent activity. Update your weight under Nutrition → Trends.</Label>
       </> : <Label muted>Log your weight once under Nutrition → Trends to get daily targets.</Label>}
       <Button
         title="Save goals"
@@ -62,7 +69,8 @@ export function Targets({ data, save }: Props) {
             protein: null,
             carbs: null,
             fat: null,
-            heightCm: data.goals.heightCm ?? (form.heightCm ? numeric(form.heightCm) : null),
+            heightCm: form.heightCm ? numeric(form.heightCm) : null,
+            ...(data.zepp?.profile ? { age: form.age ? numeric(form.age) : null, sex } : {}),
             targetWeight: form.targetWeight ? numeric(form.targetWeight) : null,
             goalType,
           }))
