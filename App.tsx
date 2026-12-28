@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { enableBackground, listenBluetooth, requestReadAccess, restoreBluetooth, scanBluetooth, stopBluetooth } from "./health";
+import { listenHeartRate, onHealthSynced, requestReadAccess, syncHealth } from "./health";
 import {
   load,
   Day,
@@ -22,7 +22,7 @@ import {
   Server,
   Snapshot,
   storage,
-  sync,
+  configureSync,
   syncZeppRecovery,
   searchNutritionFoods,
   uploadBluetooth,
@@ -97,15 +97,13 @@ function Fitness() {
     [],
   );
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const pending = useRef(false);
+  const loadSeq = useRef(0);
+  const [syncing, setSyncing] = useState(false),
+    syncLock = useRef(false),
+    syncAgain = useRef(false);
   const background = useRef(false);
   const bluetoothBuffer = useRef<BluetoothReading[]>([]);
-  const bluetoothStop = useRef<(() => void) | undefined>(undefined);
   const bluetoothUploading = useRef(false);
-  const [bluetoothState, setBluetoothState] = useState("stopped");
-  const [bluetoothMessage, setBluetoothMessage] = useState("Bluetooth monitoring is off.");
-  const [bluetoothCount, setBluetoothCount] = useState(0);
-  const [bluetoothDevice, setBluetoothDevice] = useState("");
   function newRequestId() {
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
       const random = Math.floor(Math.random() * 16);
@@ -127,7 +125,6 @@ function Fitness() {
       await uploadBluetooth(s, batch);
       bluetoothBuffer.current.splice(0, fromBuffer.length);
       await storage.set("pendingBluetooth", JSON.stringify(pending.slice(fromPending.length)));
-      setBluetoothCount((n) => n + batch.length);
     } finally {
       bluetoothUploading.current = false;
     }
@@ -137,35 +134,6 @@ function Fitness() {
     const pending = JSON.parse((await storage.get("pendingBluetooth")) || "[]") as BluetoothReading[];
     await storage.set("pendingBluetooth", JSON.stringify([...pending, ...bluetoothBuffer.current].slice(-5000)));
     bluetoothBuffer.current = [];
-  }
-
-  async function startBluetooth() {
-    if (!ios) throw new Error("Bluetooth streaming requires the iPhone app.");
-    const s = config.current;
-    if (!s) throw new Error("Save the backend URL and API token first.");
-    bluetoothStop.current?.();
-    bluetoothStop.current = listenBluetooth((event) => {
-      const now = new Date();
-      const reading: BluetoothReading = {
-        uuid: newRequestId(),
-        metric: "heartRate",
-        start: now.toISOString(),
-        end: now.toISOString(),
-        source: "Helio Bluetooth",
-        unit: "bpm",
-        value: event.bpm,
-      };
-      bluetoothBuffer.current.push(reading);
-      setBluetoothMessage("Receiving " + event.bpm + " bpm");
-      void flushBluetooth().catch(() => { void storePendingBluetooth(); });
-    }, (event) => {
-      setBluetoothState(event.state);
-      setBluetoothMessage(event.message);
-    });
-    const device = await scanBluetooth();
-    setBluetoothDevice(device.name);
-    setBluetoothState("connected");
-    setBluetoothMessage("Connected. Waiting for heart-rate readings.");
   }
 
   function navigate(to: Tab) {
@@ -192,49 +160,77 @@ function Fitness() {
       lock.current = false;
       setBusy(false);
       if (!quiet) scroll.current?.scrollTo({ y: 0, animated: true });
-      if (pending.current) {
-        pending.current = false;
-        backgroundSync();
-      }
     }
   }
   function refresh() {
     const s = config.current;
-    if (s) void run(async () => setData(await load(s)), true);
+    if (s) void run(async () => reload(s), true);
   }
-  function syncNow(quiet = false) {
-    const s = config.current;
-    if (!s) return;
-    void run(async () => {
-      setLast(await sync(s));
-      const zepp = await syncZeppRecovery(s).catch(() => null);
-      setData(await load(s));
-      await flushBluetooth();
-      setNote(zepp ? "Sync complete. Zepp synced " + zepp.heartRateSamples + " heart-rate readings and " + zepp.sleepStages + " sleep stages." : "Apple Health synced. Zepp was unavailable. Retry Sync to update recovery.");
-    }, quiet);
+  async function reload(s: Server) {
+    const seq = ++loadSeq.current;
+    const snapshot = await load(s);
+    if (seq === loadSeq.current && config.current === s) setData(snapshot);
+  }
+  async function syncNow() {
+    if (syncLock.current) {
+      syncAgain.current = true;
+      return;
+    }
+    syncLock.current = true;
+    setSyncing(true);
+    do {
+      syncAgain.current = false;
+      const s = config.current;
+      if (!s) break;
+      setError("");
+      setNote("");
+      try {
+        const time = await syncHealth();
+        if (config.current !== s) continue;
+        setLast(time);
+        const zepp = await syncZeppRecovery(s).catch(() => null);
+        if (config.current !== s) continue;
+        await reload(s);
+        if (config.current !== s) continue;
+        await flushBluetooth();
+        if (config.current === s)
+          setNote(zepp ? "Sync complete. Zepp synced " + zepp.heartRateSamples + " heart-rate readings and " + zepp.sleepStages + " sleep stages." : "Apple Health synced. Zepp was unavailable. It will retry on the next sync.");
+      } catch (e) {
+        if (config.current === s) setError(e instanceof Error ? e.message : "Could not sync.");
+      }
+    } while (syncAgain.current);
+    syncLock.current = false;
+    setSyncing(false);
   }
   function backgroundSync() {
-    if (!background.current) return;
-    if (lock.current) pending.current = true;
-    else syncNow(true);
+    const s = config.current;
+    if (background.current && s) void reload(s).catch(() => undefined);
   }
-  async function startObserver() {
-    await enableBackground(backgroundSync);
-    background.current = true;
-  }
+  const configureNative = (s: Server, enabled: boolean) =>
+    configureSync(s, enabled).then(
+      (last) => ({ last }),
+      (e) => {
+        setError(e instanceof Error ? e.message : "Could not set up Health sync.");
+        return null;
+      },
+    );
+  useEffect(() => onHealthSynced(backgroundSync), []);
   async function connect(s: Server, saved = false) {
+    let nativeLast: string | null = null;
     if (saved) {
       config.current = s;
       setUrl(s.url);
       setToken(s.token);
       setEditingServer(false);
+      const enabled = ios && (await storage.get("background")) === s.url;
+      const native = await configureNative(s, enabled);
+      background.current = !!native && enabled;
+      nativeLast = native?.last ?? null;
     }
     const snapshot = await load(s);
     const stamp = JSON.parse((await storage.get("lastSync")) || "null");
     if (!saved) {
       await storage.set("server", JSON.stringify(s));
-      await storage.set("background", "");
-      background.current = false;
       setMessages([]);
       setQuestion("");
       setUrl(s.url);
@@ -242,42 +238,37 @@ function Fitness() {
       setEditingServer(false);
       navigate("Today");
       setNote("Server connected.");
-    }
-    config.current = s;
-    setLast(stamp?.url === s.url ? stamp.time : "");
-    setData(snapshot);
-    if (saved && ios && (await storage.get("background")) === s.url)
-      await startObserver();
-  }
-  useEffect(() => {
-    if (!ios) return;
-    let cancel: (() => void) | undefined;
-    void (async () => {
-      const enabled = await storage.get("bluetoothEnabled");
-      if (!enabled) return;
-      try {
-        cancel = listenBluetooth((event) => {
-          const now = new Date();
-          bluetoothBuffer.current.push({
-            uuid: newRequestId(), metric: "heartRate", start: now.toISOString(),
-            end: now.toISOString(), source: "Helio Bluetooth", unit: "bpm", value: event.bpm,
-          });
-          void flushBluetooth().catch(() => { void storePendingBluetooth(); });
-        }, (event) => {
-          setBluetoothState(event.state);
-          setBluetoothMessage(event.message);
-        });
-        await restoreBluetooth();
-      } catch {
-        setBluetoothMessage("Open Settings and reconnect the strap.");
+      config.current = s;
+      const native = await configureNative(s, false);
+      if (!native) {
+        config.current = undefined;
+        setData(undefined);
+        setEditingServer(true);
+        return;
       }
-    })();
+      background.current = false;
+      await storage.set("background", "");
+      nativeLast = native.last;
+    }
+    setLast(nativeLast || (stamp?.url === s.url ? stamp.time : ""));
+    setData(snapshot);
+  }
+  // The strap streams only during a workout; upload whatever it sends.
+  useEffect(() => {
+    const stopListening = listenHeartRate((event) => {
+      const now = new Date().toISOString();
+      bluetoothBuffer.current.push({
+        uuid: newRequestId(), metric: "heartRate", start: now, end: now,
+        source: "Helio Bluetooth", unit: "bpm", value: event.bpm,
+      });
+      void flushBluetooth().catch(() => { void storePendingBluetooth(); });
+    });
     const uploadTimer = setInterval(() => {
       void flushBluetooth().catch(() => { void storePendingBluetooth(); });
     }, 60_000);
     return () => {
       clearInterval(uploadTimer);
-      cancel?.();
+      stopListening();
     };
   }, []);
 
@@ -287,6 +278,7 @@ function Fitness() {
       if (saved) {
         const s: Server = JSON.parse(saved);
         await connect(server(s.url, s.token), true);
+        if (ios) void syncNow();
       }
     });
     let timer: ReturnType<typeof setTimeout>;
@@ -313,7 +305,10 @@ function Fitness() {
     }
     checkDay();
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") checkDay(true);
+      if (state === "active") {
+        checkDay(true);
+        if (ios && config.current) void syncNow();
+      }
     });
     return () => { clearTimeout(timer); listener.remove(); };
   }, []);
@@ -366,6 +361,19 @@ function Fitness() {
     return () => { active = false; };
   }, [selectedDate, tab, data, recoveryStart]);
 
+  // Zepp is failing: make sure the Apple Health backup is on, and send it now.
+  useEffect(() => {
+    const s = config.current;
+    if (!ios || !s || data?.zepp?.ok !== false) return;
+    void (async () => {
+      if (!background.current) {
+        if (!(await configureNative(s, true))) return;
+        background.current = true;
+        await storage.set("background", s.url);
+      }
+      syncNow();
+    })();
+  }, [data?.zepp?.since]);
   useEffect(() => {
     if (!config.current) return;
     void flushBluetooth().catch(() => undefined);
@@ -381,7 +389,7 @@ function Fitness() {
       if (create) pendingCreates.current.set(key, requestId);
       await request(s, path, create ? { ...payload as object, requestId } : payload, verb);
       try {
-        setData(await load(s));
+        await reload(s);
       } catch {
         if (!create) clear?.();
         throw new Error(create ? "Saved, but refresh failed. Retry the same entry to refresh safely." : "Changes saved. Refresh to update this screen.");
@@ -521,7 +529,7 @@ function Fitness() {
                     {tab === "Coach" ? "AI Coach" : tab === "Today" && selectedDate !== localDate() ? "Daily overview" : tab}
                   </Label>
                 </View>
-                {busy && <ActivityIndicator color={c.accent} />}
+                {(busy || syncing) && <ActivityIndicator color={c.accent} />}
                 {current && (
                   <Pressable
                     accessibilityLabel="Refresh data"
@@ -555,6 +563,12 @@ function Fitness() {
               {!!error && (
                 <Label color={c.error} bold>
                   {error}
+                </Label>
+              )}
+              {data?.zepp?.ok === false && (
+                <Label color={c.error} bold>
+                  {data.zepp.message} Showing Apple Health data where Zepp is missing
+                  {data.zepp.since ? " (since " + new Date(data.zepp.since).toLocaleString() + ")." : "."}
                 </Label>
               )}
               {tab === "Settings" ? (
@@ -622,37 +636,14 @@ function Fitness() {
                               void run(async () => {
                                 await requestReadAccess();
                                 setNote(
-                                  "Access requested. Use Sync now to check for data.",
+                                  "Access requested. Data syncs the next time you open the app.",
                                 );
                               })
                             }
                           />
                           {linked ? (
                             <>
-                              <Button
-                                title="Sync now"
-                                action={() => syncNow()}
-                              />
-                              {ios && <Card title="Live Bluetooth heart rate">
-                                <Label>{bluetoothDevice || "Helio Strap"} · {bluetoothMessage}</Label>
-                                <Label muted>{bluetoothCount} readings sent · uploads as readings arrive and at least once a minute while active</Label>
-                                <Button
-                                  title={bluetoothState === "connected" ? "Stop Bluetooth monitoring" : "Connect to Helio Strap"}
-                                  action={() => void run(async () => {
-                                    if (bluetoothState === "connected") {
-                                      await flushBluetooth();
-                                      await stopBluetooth();
-                                      bluetoothStop.current?.();
-                                      bluetoothStop.current = undefined;
-                                      await storage.set("bluetoothEnabled", "");
-                                      setBluetoothState("stopped");
-                                    } else {
-                                      await startBluetooth();
-                                      await storage.set("bluetoothEnabled", "1");
-                                    }
-                                  })}
-                                />
-                              </Card>}
+                              {syncing && <Label muted>Syncing…</Label>}
                               <Button
                                 secondary
                                 title={
@@ -662,16 +653,10 @@ function Fitness() {
                                 }
                                 action={() =>
                                   void run(async () => {
-                                    if (background.current) {
-                                      background.current = false;
-                                      await storage.set("background", "");
-                                    } else {
-                                      await startObserver();
-                                      await storage.set(
-                                        "background",
-                                        current.url,
-                                      );
-                                    }
+                                    const native = await configureNative(current, !background.current);
+                                    if (!native) return;
+                                    background.current = !background.current;
+                                    await storage.set("background", background.current ? current.url : "");
                                     setNote(
                                       background.current
                                         ? "Automatic sync enabled."
@@ -681,8 +666,7 @@ function Fitness() {
                                 }
                               />
                               <Label muted size={13}>
-                                iOS controls background delivery. Use manual
-                                sync if updates are delayed.
+                                The app also syncs each time you open it.
                               </Label>
                             </>
                           ) : (

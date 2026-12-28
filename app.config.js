@@ -12,7 +12,7 @@ module.exports = ({ config }) => ({
       'com.apple.developer.healthkit.background-delivery': true,
     },
     infoPlist: {
-      UIBackgroundModes: ['bluetooth-central'],
+      UIBackgroundModes: ['bluetooth-central', 'audio'],
       NSHealthShareUsageDescription: 'Read activity, sleep, heart metrics, oxygen, weight and workouts to sync with your private FitnessBridge server.',
       NSLocalNetworkUsageDescription: 'Connect to your FitnessBridge server on your local network.',
       NSBluetoothAlwaysUsageDescription: 'Connect to your Helio Strap to receive live heart-rate measurements.',
@@ -20,5 +20,5 @@ module.exports = ({ config }) => ({
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
     },
   },
-  plugins: ['@react-native-community/datetimepicker'],
+  plugins: ['@react-native-community/datetimepicker', './plugins/siri'],
 })

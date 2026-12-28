@@ -98,13 +98,26 @@ To restore HealthKit, repeat these commands without `HEALTHKIT_DISABLED=1` and c
 3. In FitnessBridge, open **Settings → Private backend**. Enter the origin alone in **Server URL**, paste the **API token** and tap **Save and connect**. Use **Edit connection** to change servers. The iPhone stores credentials in SecureStore.
 4. Log a meal or workout, refresh and confirm the entry appears for the selected date.
 
+## Workout mode
+
+In **Training → Log a session**, choose the activity and tap **Start workout**. The heart-rate limits are remembered per activity (default 160 and 110 bpm). The strap connects by itself and keeps reconnecting after any failure.
+
+- **Break:** tap **Set done** on a set, tap **Start break**, say "Hey Siri, start break in FitnessBridge", or let heart rate stay at or above the upper limit for 10 seconds.
+- **Resume:** after at least 30 seconds of rest, and 3 seconds at or below the lower limit, you get "Back to your workout", spoken if headphones are connected.
+- **Sets:** **Set done** records that set's work time and the rest after it. Work time starts at the resume alert, so it includes setting up.
+- **Finish:** tap **End workout**, then **Save workout**. The saved start time and length let the server merge it with the Zepp copy.
+
+The checks run natively, so they continue with the screen locked.
+
 ## Sync Apple Health and Helio Strap
+
+Apple Health is the backup for Zepp. While the server reports Zepp as working, the app uploads only blood oxygen and weight. When Zepp fails, the app turns automatic sync on and uploads the other metrics from the day of the failure.
 
 For Zepp readings, enable Apple Health sharing in Zepp and check that a sample appears in Apple's Health app. In FitnessBridge, select **Settings → Apple Health → Request access** and choose the metrics to share. Verify the server first. The initial sync can upload the full readable history of those metrics from all Apple Health sources.
 
-Tap **Sync now** and check the last sync time. Compare a day in **Today** or **Recovery** with your source data. A second sync should preserve the totals for unchanged readings. The app also requests Zepp recovery data from the server. Direct Zepp sync requires `ZEPP_TOKEN` and `ZEPP_USER_ID` in the backend environment. Keep those credentials on the server.
+Reopen the app and check the last sync time. Compare a day in **Today** or **Recovery** with your source data. A second sync should preserve the totals for unchanged readings. The app also requests Zepp recovery data from the server. Direct Zepp sync requires `ZEPP_TOKEN` and `ZEPP_USER_ID` in the backend environment. Keep those credentials on the server.
 
-For live heart rate, wake the strap and enable Bluetooth on the iPhone. In **Settings → Live Bluetooth heart rate**, tap **Connect to Helio Strap** and allow Bluetooth access. The strap must advertise the standard Bluetooth Heart Rate service under a name containing Helio. Watch the readings sent counter and tap **Stop Bluetooth monitoring** when finished. iOS controls background delivery. Use manual sync if data is stale.
+For live heart rate, wake the strap, enable Bluetooth on the iPhone and start a workout under **Training → Workout mode**, allowing Bluetooth and notifications when asked. There is no connect button. The strap must advertise, or already share with the iPhone, the standard Bluetooth Heart Rate service under a name containing Helio. iOS controls background delivery.
 
 ### Optional direct Zepp sync with local Docker
 
@@ -118,7 +131,7 @@ services:
       ZEPP_USER_ID: ${ZEPP_USER_ID}
 ```
 
-Restart with the same Compose command you used earlier and tap **Sync now** again. The Oracle Cloud Compose configuration already passes these variables through.
+Restart with the same Compose command you used earlier and reopen the app. The Oracle Cloud Compose configuration already passes these variables through.
 
 ## Troubleshooting
 
@@ -130,7 +143,7 @@ Restart with the same Compose command you used earlier and tap **Sync now** agai
 | Browser cannot load data | Use port 8081 and check the backend's allowed browser origins. |
 | Apple Health requires a development build | Install the signed iOS build with HealthKit enabled. Restarting Metro alone cannot install native modules. |
 | Missing Health readings | Check permissions in Health for FitnessBridge and Zepp. Empty results can reflect restricted read access or missing samples. |
-| Strap unavailable | Wake it, check Bluetooth permission, bring it near the phone and reconnect from Settings. |
+| Strap unavailable | Wake it, check Bluetooth permission and bring it near the phone. Workout mode keeps retrying. |
 | Signing expires | Refresh the signing profile in Xcode and reinstall the build. |
 
 ## Development checks
