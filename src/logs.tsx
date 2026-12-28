@@ -359,6 +359,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (activityType === "strength" && !moves.length) throw new Error("Add at least one exercise before saving this strength session.");
     // Every session needs its time: that is how Zepp's copy of it is recognised.
     let when = timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : null;
+    // A workout already saved without them stays editable; a typed start time is still checked.
+    if (!when && editingWorkoutId !== null && !startTime.trim()) {
+      const minutes = Number(activityData.durationMin);
+      when = { ...(timing?.startedAt ? { startedAt: timing.startedAt } : {}), ...(minutes > 0 && minutes <= 1440 ? { duration: minutes } : {}) } as NonNullable<typeof when>;
+    }
     if (!when) {
       // A start recorded by workout mode is used as it is, even if its end was never seen.
       const start = timing?.startedAt ? new Date(timing.startedAt) : typedStart(draftDate || date, startTime);
@@ -419,7 +424,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   function editWorkout(workout: NonNullable<typeof sameDay[number]>) {
     if (typeof workout.id !== "number") return;
     const manual = workout.sourceRecords?.find((record) => record.source === "fitnessbridge") as Partial<typeof workout> | undefined;
-    const source = manual ? { ...workout, ...manual } : workout;
+    // A blank in the typed copy must not hide a time or length the saved workout already has.
+    const source = manual ? { ...workout, ...Object.fromEntries(Object.entries(manual).filter(([, value]) => value != null)) as typeof manual } : workout;
     setEditingWorkoutId(workout.id);
     setDraftDate(workout.date);
     setActivityType(source.activityType || "strength");
@@ -439,7 +445,10 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
         restSeconds: set.restSeconds,
       })),
     })));
-    setActivityData(Object.fromEntries(Object.entries(source.activityData || {}).map(([key, value]) => [key, value == null ? "" : String(value)])));
+    setActivityData({
+      ...(source.duration ? { durationMin: String(source.duration) } : {}),
+      ...Object.fromEntries(Object.entries(source.activityData || {}).map(([key, value]) => [key, value == null ? "" : String(value)])),
+    });
     draftSourceId.current = source.sourceId || `fitnessbridge-edit-${workout.id}`;
     setTiming(source.startedAt ? { startedAt: source.startedAt, duration: source.duration, route: source.route } : null);
     setStartTime("");
@@ -578,8 +587,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
         {!running && !timing?.duration && <View style={{ gap: 12 }}>
           {timing?.startedAt
             ? <Label muted>Started at {new Date(timing.startedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Label>
-            : <Field title="Start time (required)" value={startTime} set={setStartTime} placeholder="18:30 or 6:30 pm" />}
-          {!(activityFields[activityType] || []).some((field) => field.key === "durationMin") && <Field title="Duration in minutes (required)" number value={activityData.durationMin || ""} set={(durationMin) => setActivityData({ ...activityData, durationMin })} />}
+            : <Field title={editingWorkoutId === null ? "Start time (required)" : "Start time (optional)"} value={startTime} set={setStartTime} placeholder="18:30 or 6:30 pm" />}
+          {!(activityFields[activityType] || []).some((field) => field.key === "durationMin") && <Field title={editingWorkoutId === null ? "Duration in minutes (required)" : "Duration in minutes (optional)"} number value={activityData.durationMin || ""} set={(durationMin) => setActivityData({ ...activityData, durationMin })} />}
         </View>}
         {!running && (editingWorkoutId !== null || !!timing || !!moves.length) && <Button title={editingWorkoutId !== null ? "Cancel editing" : "Discard draft"} secondary action={cancelWorkoutEdit} />}
         {running ? <Label muted>End the workout to save it.</Label> : <Button title={editingWorkoutId === null ? "Save workout" : "Save changes"} action={saveSession} />}
