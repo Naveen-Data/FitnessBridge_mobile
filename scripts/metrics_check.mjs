@@ -1,6 +1,6 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
+import { activityLine, bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
 
 // A straight 2.5 km: one point each 100 m, the first km at 40 s per point, then 30 s.
 const lat = (m) => 12 + m / 111195;
@@ -21,4 +21,6 @@ assert.equal(weekOf("2026-12-27"), "2026-12-21");
 const on = (date) => ({ ...run, date });
 assert.equal(streak([on("2026-12-28"), on("2026-12-22"), on("2026-12-15")], "2026-12-28", 1), 3);
 assert.equal(records([{ date: "2026-12-28", exercises: [{ name: "Bench", sets: [{ weight: 60, reps: 8 }, { weight: 70, reps: 3 }] }] }]).lifts[0][1].weight, 70);
+assert.deepEqual(activityLine("averageHeartRate", 129), ["Average heart rate", "129 bpm"]);
+assert.deepEqual(activityLine("runType", "Outdoor"), ["Run type", "Outdoor"]);
 console.log("metrics ok");

@@ -3,7 +3,7 @@ import { Image, Platform, Share, View } from "react-native";
 import { routeImage } from "../health";
 import { localDate, storage, Workout } from "./data";
 import { clockText, metres, records, splits, matched, streak, week, weekOf } from "./metrics";
-import { Button, Card, Field, fmt, Label, row, Theme } from "./ui";
+import { Bar, Button, Card, dayName, Field, fmt, Label, Link, row, Theme } from "./ui";
 
 export const defaultTargets = { sessions: "4", km: "10", maxHr: "190" };
 export async function savedTargets() {
@@ -25,7 +25,7 @@ export function SessionExtras({ workout, all }: { workout: Workout; all: Workout
       {/* Longer bar = faster kilometre. */}
       <View style={{ height: 6, borderRadius: 3, backgroundColor: c.accent, width: `${Math.round((fastest / part.seconds) * 100)}%` }} />
     </View>)}
-    {!!others.length && <Label size={12} muted>Same route: {others.slice(0, 5).map((other) => other.date + " " + fmt(other.duration) + " min").join(" · ")}</Label>}
+    {!!others.length && <Label size={12} muted>Same route: {others.slice(0, 5).map((other) => dayName(other.date) + " " + fmt(other.duration) + " min").join(" · ")}</Label>}
   </>;
 }
 
@@ -33,6 +33,7 @@ export function SessionExtras({ workout, all }: { workout: Workout; all: Workout
 export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   const c = React.useContext(Theme);
   const [targets, setTargets] = useState(defaultTargets);
+  const [editing, setEditing] = useState(false);
   const [heatmap, setHeatmap] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => { void savedTargets().then(setTargets).catch(() => {}); }, []);
@@ -64,32 +65,43 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
     }
   }
 
-  return <Card title="Progress" wide>
-    <Label bold>This week: {current.sessions}/{targets.sessions} sessions · {current.km.toFixed(1)}/{targets.km} km</Label>
-    <Label muted>Streak: {streak(workouts, today, Number(targets.sessions) || 0)} weeks on target</Label>
-    <View style={{ ...row, alignItems: "flex-start" }}>
+  const weeks = streak(workouts, today, Number(targets.sessions) || 0);
+  const record = (title: string, value: string, date: string) => <View key={title} style={{ ...row, justifyContent: "space-between" }}>
+    <View style={{ flex: 1 }}><Label size={14}>{title}</Label></View>
+    <View style={{ alignItems: "flex-end" }}><Label size={14} bold>{value}</Label><Label size={12} muted>{dayName(date)}</Label></View>
+  </View>;
+  return <><Card title="This week" wide>
+    <Bar title="Sessions" text={`${current.sessions} / ${targets.sessions || 0}`} share={Number(targets.sessions) ? current.sessions / Number(targets.sessions) : 0} hue="training" />
+    <Bar title="Distance" text={`${current.km.toFixed(1)} / ${targets.km || 0} km`} share={Number(targets.km) ? current.km / Number(targets.km) : 0} hue="steps" />
+    <View style={{ ...row, justifyContent: "space-between" }}>
+      <Label size={13} muted>{weeks} {weeks === 1 ? "week" : "weeks"} in a row on target</Label>
+      <Link title={editing ? "Done" : "Edit targets"} action={() => setEditing(!editing)} />
+    </View>
+    {editing && <View style={{ ...row, alignItems: "flex-start" }}>
       <View style={{ flex: 1 }}><Field title="Sessions / week" number value={targets.sessions} set={(sessions) => change({ ...targets, sessions })} /></View>
       <View style={{ flex: 1 }}><Field title="Km / week" number value={targets.km} set={(km) => change({ ...targets, km })} /></View>
       <View style={{ flex: 1 }}><Field title="Max HR" number value={targets.maxHr} set={(maxHr) => change({ ...targets, maxHr })} /></View>
-    </View>
-    <Label bold>{new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Label>
+    </View>}
+  </Card>
+  <Card title={new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
       {Array.from({ length: blanks + days }, (_, i) => {
         const number = i - blanks + 1;
         const done = number > 0 && trained.has(today.slice(0, 8) + String(number).padStart(2, "0"));
         return <View key={i} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}>
           <View style={{ width: 28, height: 28, borderRadius: 14, justifyContent: "center", alignItems: "center", backgroundColor: done ? c.accent : "transparent" }}>
-            <Label size={12} bold={done}>{number > 0 ? number : ""}</Label>
+            <Label size={12} bold={done} color={done ? c.onAccent : c.muted}>{number > 0 ? number : ""}</Label>
           </View>
         </View>;
       })}
     </View>
-    <Label bold>Personal records</Label>
-    {best.fastest1 && <Label muted>Fastest 1 km: {clockText(best.fastest1.seconds)} · {best.fastest1.date}</Label>}
-    {best.fastest5 && <Label muted>Fastest 5 km: {clockText(best.fastest5.seconds)} · {best.fastest5.date}</Label>}
-    {best.longestRun && <Label muted>Longest run: {String(best.longestRun.activityData?.distanceKm)} km · {best.longestRun.date}</Label>}
-    {best.longestRide && <Label muted>Longest ride: {String(best.longestRide.activityData?.distanceKm)} km · {best.longestRide.date}</Label>}
-    {best.lifts.slice(0, 5).map(([name, lift]) => <Label key={name} muted>{name}: {lift.weight} kg × {lift.reps} · {lift.date}</Label>)}
+  </Card>
+  <Card title="Personal records">
+    {best.fastest1 && record("Fastest 1 km", clockText(best.fastest1.seconds), best.fastest1.date)}
+    {best.fastest5 && record("Fastest 5 km", clockText(best.fastest5.seconds), best.fastest5.date)}
+    {best.longestRun && record("Longest run", best.longestRun.activityData?.distanceKm + " km", best.longestRun.date)}
+    {best.longestRide && record("Longest ride", best.longestRide.activityData?.distanceKm + " km", best.longestRide.date)}
+    {best.lifts.slice(0, 5).map(([name, lift]) => record(name, `${lift.weight} kg × ${lift.reps}`, lift.date))}
     {!best.fastest1 && !best.longestRun && !best.lifts.length && <Label muted>Records appear after you log lifts or record a run.</Label>}
     {Platform.OS === "ios" && <Button secondary title="Show route heatmap" action={() => void showHeatmap()} />}
     {!!message && <Label muted>{message}</Label>}
@@ -97,5 +109,5 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
       <Image source={{ uri: heatmap }} style={{ width: "100%", aspectRatio: 9 / 16, borderRadius: 14 }} />
       <Button title="Share" action={() => void Share.share({ url: heatmap })} />
     </>}
-  </Card>;
+  </Card></>;
 }

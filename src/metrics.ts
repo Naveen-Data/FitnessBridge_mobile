@@ -126,3 +126,19 @@ export function records(workouts: Workout[]) {
     lifts: [...lifts].sort((a, b) => b[1].weight - a[1].weight),
   };
 }
+
+const labels: Record<string, [string, string]> = {
+  calories: ["Calories", "kcal"], effort: ["Effort", ""], steps: ["Steps", ""],
+  averageHeartRate: ["Average heart rate", "bpm"], maxHeartRate: ["Highest heart rate", "bpm"],
+  bandAverageHeartRate: ["Average heart rate (band)", "bpm"], bandMaxHeartRate: ["Highest heart rate (band)", "bpm"],
+  distanceKm: ["Distance", "km"], stepDistanceKm: ["Distance by steps", "km"], stepCalories: ["Calories by steps", "kcal"],
+  durationMin: ["Duration", "min"], movingMin: ["Moving time", "min"], averagePace: ["Average pace", "/km"],
+  averageSpeedKph: ["Average speed", "km/h"], maxSpeedKph: ["Top speed", "km/h"], elevationM: ["Climb", "m"],
+  averagePowerWatts: ["Average power", "W"], distanceM: ["Distance", "m"], poolLengthM: ["Pool length", "m"], loadKg: ["Load", "kg"],
+  roundDurationMin: ["Round length", "min"], restDurationMin: ["Rest between rounds", "min"],
+};
+/** A stored workout detail as a readable name and value. */
+export function activityLine(key: string, value: unknown): [string, string] {
+  const [title, unit] = labels[key] ?? [key.replace(/([A-Z])/g, " $1").toLowerCase().replace(/^./, (letter) => letter.toUpperCase()), ""];
+  return [title, `${typeof value === "number" ? value.toLocaleString() : value}${unit && " " + unit}`];
+}

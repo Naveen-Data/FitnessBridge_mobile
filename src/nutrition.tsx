@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NutritionFood, Snapshot } from "./data";
 import { brandText, kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
-import { DatePicker, History, Progress } from "./insights";
+import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
-import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
+import { Button, Card, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; scrollToTop: () => void };
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1);
@@ -27,6 +27,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [portionName, setPortionName] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ text: string; results: NutritionFood[]; error: string }>({ text: "", results: [], error: "" });
+  const [allRecent, setAllRecent] = useState(false);
   const [openMeal, setOpenMeal] = useState<number | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [weight, setWeight] = useState("");
@@ -57,9 +58,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const results = answered ? search.results : [];
   const status = wanted.length < 2 ? "" : !answered ? "Searching…" : search.error || (results.length ? "" : "No foods found. Try fewer words, or create it below.");
 
-  const day = data.days.find((item) => item.date === date);
   const list = data.meals.filter((meal) => meal.date === date);
-  const unknown = list.filter((meal) => meal.calories == null).length;
   const recent = recentFoods(data.meals);
   const previous = lastMeal(data.meals, mealType);
   const total = items.reduce((sum, item) => sum + (kcalOf(item) ?? 0), 0);
@@ -138,10 +137,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     scrollToTop();
   }
 
-  const chip = (label: string, selected: boolean, action: () => void) =>
-    <Button key={label} title={label} secondary={!selected} action={action} />;
   const link = (label: string, action: () => void) =>
-    <Pressable accessibilityRole="button" onPress={action} style={{ paddingVertical: 6 }}><Label bold color={c.accent}>{label}</Label></Pressable>;
+    <Link title={label} action={action} />;
   const foodRow = (item: PlateItem, detail: string) =>
     <Pressable key={item.food.provider + ":" + item.food.sourceId} accessibilityRole="button" accessibilityLabel={"Add " + item.food.name} onPress={() => add(item)}
       style={{ ...row, justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 1, borderColor: c.border }}>
@@ -149,40 +146,23 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       <Label bold color={c.accent} size={20}>+</Label>
     </Pressable>;
 
-  const goal = (key: "calories" | "protein" | "carbs" | "fat", unit: string, what: string) => {
-    const target = data.goals[key], eaten = day?.[key] ?? 0;
-    if (!target) return `${fmt(eaten)} ${unit}${what && " " + what}`;
-    const left = Math.round(target - eaten);
-    return `${fmt(Math.abs(left))} ${unit}${what && " " + what} ${left < 0 ? "over" : "left"}`;
-  };
-
   return (
     <>
-      <View style={wrap}>
-        {chip("Log", view === "log", () => setView("log"))}
-        {chip("Trends", view === "trends", () => setView("trends"))}
-      </View>
+      <Segmented value={view} set={setView} options={[["log", "Log"], ["trends", "Trends"]]} />
+      <DatePicker value={date} set={setDate} />
       {view === "log" ? <>
         <View style={grid}>
           <Card wide>
-            <DatePicker value={date} set={setDate} />
-            <Label size={26} bold>{goal("calories", "kcal", "")}</Label>
-            <Label muted>{goal("protein", "g", "protein")} · {goal("carbs", "g", "carbs")} · {goal("fat", "g", "fat")}</Label>
+            <FoodSummary data={data} date={date} />
             {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
-            {unknown > 0 && <Label muted size={12}>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so the total is low.</Label>}
           </Card>
           <Card title={editing ? "Edit meal" : "Add food"} wide>
-            <View style={{ flexDirection: "row", gap: 6 }}>
-              {mealTypes.map((type) => <Pressable key={type} accessibilityRole="button" accessibilityState={{ selected: mealType === type }} onPress={() => setMealType(type)}
-                style={{ flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: mealType === type ? c.accent : c.border }}>
-                <Label size={13} bold color={mealType === type ? c.accent : c.muted}>{cap(type)}</Label>
-              </Pressable>)}
-            </View>
+            <Segmented value={mealType} set={setMealType} options={mealTypes.map((type) => [type, cap(type)] as const)} />
 
             {items.map((item, index) => <View key={item.food.provider + ":" + item.food.sourceId + ":" + index} style={{ gap: 7, paddingBottom: 10, borderBottomWidth: 1, borderColor: c.border }}>
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <View style={{ flex: 1 }}><Label bold>{item.food.name}</Label>
-                  <Label muted size={12}>{kcalOf(item) == null ? "calories unknown" : fmt(kcalOf(item)) + " kcal"}{item.servingG ? ` · ${fmt(Number(item.grams) / item.servingG)} × ${item.servingName} (${fmt(item.servingG)} g)` : ""}</Label></View>
+                  <Label muted size={12}>{kcalOf(item) == null ? "calories unknown" : fmt(Math.round(kcalOf(item)!)) + " kcal"}{item.servingG ? ` · ${fmt(Number(item.grams) / item.servingG)} × ${item.servingName} (${fmt(item.servingG)} g)` : ""}</Label></View>
                 {link("Remove", () => { setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); })}
               </View>
               <View style={{ ...row, alignItems: "flex-end" }}>
@@ -211,7 +191,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", reset)}
 
             {panel !== "quick" && <>
-              <Field title="Search foods" value={query} set={setQuery} placeholder="Roti, oats, or a brand" />
+              <Field title="Search foods" hideTitle value={query} set={setQuery} placeholder="Search roti, oats, or a brand" />
               {!!status && <Label muted>{status}</Label>}
               {results.map((food) => foodRow(
                 recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId)
@@ -219,10 +199,11 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 `${food.nutrients.caloriesKcal == null ? "calories unknown" : fmt(food.nutrients.caloriesKcal) + " kcal"}${food.nutrients.proteinG == null ? "" : " · " + fmt(food.nutrients.proteinG) + " g protein"} per 100 g · ${food.provider.replace(/_/g, " ")}`,
               ))}
               {!query.trim() && !editing && previous && !items.length &&
-                <Button secondary title={`Same as last ${mealType}: ${previous.name}`} action={() => setItems((previous.ingredients || []).map(toItem))} />}
-              {!query.trim() && !!recent.length && <View>
+                <Button secondary title={`Repeat last ${mealType}: ${previous.name}`} action={() => setItems((previous.ingredients || []).map(toItem))} />}
+              {!query.trim() && !items.length && !!recent.length && <View>
                 <Label size={13} muted bold>Your usual foods</Label>
-                {recent.map((item) => foodRow(item, `${item.servingG ? fmt(Number(item.grams) / item.servingG) + " × " + item.servingName : item.grams + " g"}${kcalOf(item) == null ? "" : " · " + fmt(kcalOf(item)) + " kcal"}`))}
+                {(allRecent ? recent : recent.slice(0, 3)).map((item) => foodRow(item, `${item.servingG ? fmt(Number(item.grams) / item.servingG) + " × " + item.servingName : item.grams + " g"}${kcalOf(item) == null ? "" : " · " + fmt(Math.round(kcalOf(item)!)) + " kcal"}`))}
+                {recent.length > 3 && link(allRecent ? "Show fewer" : `Show ${recent.length - 3} more`, () => setAllRecent(!allRecent))}
               </View>}
               <View style={wrap}>
                 {link(panel === "custom" ? "Hide new food" : "+ Create a food", () => { setValues({ name: query.trim() }); setPanel(panel === "custom" ? null : "custom"); })}
@@ -247,15 +228,15 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             </View>}
           </Card>
           <Card title="Food log" wide>
-            {!list.length && <Label muted>No food logged for this date.</Label>}
+            {!list.length && <Label muted>Nothing logged yet.</Label>}
             {mealTypes.map((type) => {
               const meals = list.filter((meal) => (meal.mealType || "snack") === type);
               return meals.length ? <View key={type} style={{ gap: 4 }}>
-                <Label size={13} muted bold>{cap(type)}</Label>
+                <View style={{ ...row, justifyContent: "space-between" }}><Label size={13} muted bold>{cap(type)}</Label><Label size={13} muted>{fmt(Math.round(meals.reduce((sum, meal) => sum + (meal.calories ?? 0), 0)))} kcal</Label></View>
                 {meals.map((meal) => <View key={meal.id} style={{ gap: 6, borderBottomWidth: 1, borderColor: c.border }}>
                   <Pressable accessibilityRole="button" accessibilityState={{ expanded: openMeal === meal.id }} onPress={() => { setOpenMeal(openMeal === meal.id ? null : meal.id); setDeleteId(null); }} style={{ paddingVertical: 8 }}>
                     <Label bold>{meal.name}</Label>
-                    <Label muted size={12}>{meal.calories == null ? "calories unknown" : fmt(meal.calories) + " kcal"}{meal.protein == null ? "" : " · " + fmt(meal.protein) + " g protein"}</Label>
+                    <Label muted size={12}>{meal.calories == null ? "calories unknown" : fmt(Math.round(meal.calories)) + " kcal"}{meal.protein == null ? "" : " · " + fmt(meal.protein) + " g protein"}</Label>
                   </Pressable>
                   {openMeal === meal.id && <View style={{ gap: 6, paddingBottom: 10 }}>
                     {meal.ingredients?.map((ingredient, index) => <Label key={index} size={12}>{ingredient.name} · {ingredient.servingG ? fmt(ingredient.quantity / ingredient.servingG) + " × " + ingredient.servingName : fmt(ingredient.quantity) + " g"}</Label>)}
@@ -273,29 +254,26 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             })}
           </Card>
         </View>
-      </> : <Trends data={data} date={date} setDate={setDate} weight={weight} setWeight={setWeight} save={save} />}
+      </> : <Trends data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
     </>
   );
 }
 
-function Trends({ data, date, setDate, weight, setWeight, save }: { data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "setDate" | "save">) {
+function Trends({ data, date, weight, setWeight, save }: { data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "save">) {
   const day = data.days.find((item) => item.date === date);
-  const parts = [(day?.protein || 0) * 4, (day?.carbs || 0) * 4, (day?.fat || 0) * 9];
-  const total = parts[0] + parts[1] + parts[2];
   const week = data.days.filter((item) => item.date <= date).slice(-7);
   return (
     <View style={grid}>
       <Card title="Weigh in">
-        <DatePicker value={date} set={setDate} />
-        <Field title="Body weight (kg)" number value={weight} set={setWeight} />
+        <Field title={`Body weight (kg)${day?.weight ? " · last " + fmt(day.weight) : ""}`} number value={weight} set={setWeight} />
         <Button title="Log weight" action={() => save("weights", () => ({ date, weight: numeric(weight) }), () => setWeight(""))} />
       </Card>
-      <Card title="Macro split">
-        <Label muted>{total > 0 ? `${Math.round((100 * parts[0]) / total)}% protein · ${Math.round((100 * parts[1]) / total)}% carbs · ${Math.round((100 * parts[2]) / total)}% fat` : "No macros logged for this date."}</Label>
-      </Card>
-      <Progress data={data} date={date} />
       {([["calories", "Calories", "kcal"], ["protein", "Protein", "g"], ["fiber", "Fiber", "g"], ["weight", "Weight", "kg"]] as const).map(([field, title, unit]) =>
         <History key={field} days={week} field={field} title={title + " · 7 days"} unit={unit} selectedDate={date} />)}
+      <Card title="Vitamins and minerals">
+        {Object.entries(day?.micronutrients || {}).map(([key, value]) => <Label key={key} muted>{microLabel(key, fmt(value))}</Label>)}
+        {!Object.keys(day?.micronutrients || {}).length && <Label muted>Nothing recorded for this day.</Label>}
+      </Card>
     </View>
   );
 }

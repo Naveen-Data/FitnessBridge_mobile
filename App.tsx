@@ -46,7 +46,9 @@ import {
   Label,
   light,
   row,
+  Segmented,
   Theme,
+  themeFor,
 } from "./src/ui";
 
 const tabs = [
@@ -72,9 +74,11 @@ function Fitness() {
   const { width } = useWindowDimensions();
   const desktop = width >= 870;
   const system = useColorScheme();
-  const [night, setNight] = useState<boolean>();
-  const c = (night ?? system === "dark") ? dark : light;
+  const [look, setLook] = useState<"auto" | "light" | "dark">("auto");
+  useEffect(() => { void storage.get("look").then((saved) => { if (saved === "light" || saved === "dark") setLook(saved); }).catch(() => undefined); }, []);
+  const base = (look === "auto" ? system === "dark" : look === "dark") ? dark : light;
   const [tab, setTab] = useState<Tab>("Today");
+  const c = themeFor(base, tab);
   const [dates, setDates] = useState<Record<Tab, string>>(() => ({
     Today: localDate(), Recovery: localDate(), Nutrition: localDate(),
     Training: localDate(), Coach: localDate(), Settings: localDate(),
@@ -87,6 +91,11 @@ function Fitness() {
     lock = useRef(false);
   const [note, setNote] = useState(""),
     [error, setError] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(""), 4000);
+    return () => clearTimeout(timer);
+  }, [note]);
   const [url, setUrl] = useState(ios ? "" : "http://127.0.0.1:8000"),
     [token, setToken] = useState("");
   const [editingServer, setEditingServer] = useState(true);
@@ -204,7 +213,7 @@ function Fitness() {
         if (config.current !== s) continue;
         await flushBluetooth();
         if (config.current === s)
-          setNote(zepp ? "Sync complete. Zepp synced " + zepp.heartRateSamples + " heart-rate readings and " + zepp.sleepStages + " sleep stages." : "Apple Health synced. Zepp was unavailable. It will retry on the next sync.");
+          setNote(zepp ? "Synced." : "Apple Health synced. Zepp was unavailable. It will retry on the next sync.");
       } catch (e) {
         if (config.current === s) setError(e instanceof Error ? e.message : "Could not sync.");
       }
@@ -464,7 +473,7 @@ function Fitness() {
           </Label>
         </View>
       )}
-      {tabs.map((name) => {
+      {tabs.filter((name) => name !== "Settings").map((name) => {
         const selected = tab === name,
           color = selected ? c.accent : c.muted;
         return (
@@ -481,7 +490,7 @@ function Fitness() {
               paddingVertical: desktop ? 14 : 9,
               paddingHorizontal: desktop ? 14 : 0,
               borderRadius: 14,
-              backgroundColor: selected ? c.fill : "transparent",
+              backgroundColor: selected && desktop ? c.fill : "transparent",
             }}
           >
             <Icon name={name} color={color} />
@@ -502,8 +511,7 @@ function Fitness() {
       data={data}
       date={selectedDate}
       setDate={setSelectedDate}
-      settings={() => navigate("Settings")}
-      coach={() => navigate("Coach")}
+      open={navigate}
       last={last}
     />
   );
@@ -521,7 +529,7 @@ function Fitness() {
             flexDirection: desktop ? "row" : "column",
           }}
         >
-          <StatusBar barStyle={c === dark ? "light-content" : "dark-content"} />
+          <StatusBar barStyle={base === dark ? "light-content" : "dark-content"} />
           {desktop && nav}
           <KeyboardAvoidingView
             style={{ flex: 1 }}
@@ -542,18 +550,7 @@ function Fitness() {
             >
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <View style={{ flex: 1 }}>
-                  <Label size={13} bold color={c.accent}>
-                    {new Date((tab === "Settings" || tab === "Coach" ? localDate() : selectedDate) + "T12:00:00")
-                      .toLocaleDateString(undefined, {
-                        weekday: "long",
-                        month: "short",
-                        day: "numeric",
-                      })
-                      .toUpperCase()}
-                  </Label>
-                  <Label size={32} bold>
-                    {tab === "Coach" ? "AI Coach" : tab === "Today" && selectedDate !== localDate() ? "Daily overview" : tab}
-                  </Label>
+                  <Label size={32} bold>{tab}</Label>
                 </View>
                 {(busy || syncing || refreshing) && <ActivityIndicator color={c.accent} />}
                 {current && (
@@ -570,15 +567,16 @@ function Fitness() {
                   </Pressable>
                 )}
                 <Pressable
-                  accessibilityLabel="Change theme"
-                  onPress={() => setNight(c !== dark)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Settings"
+                  onPress={() => navigate("Settings")}
                   style={{
                     padding: 10,
                     backgroundColor: c.panel,
                     borderRadius: 22,
                   }}
                 >
-                  <Icon name={c === dark ? "Sun" : "Moon"} color={c.ink} />
+                  <Icon name="Settings" color={c.ink} />
                 </Pressable>
               </View>
               {!!note && (
@@ -592,19 +590,30 @@ function Fitness() {
                 </Label>
               )}
               {data?.zepp?.ok === false && (
-                <Label color={c.error} bold>
-                  {data.zepp.message} Showing Apple Health data where Zepp is missing
-                  {data.zepp.since ? " (since " + new Date(data.zepp.since).toLocaleString() + ")." : "."}
-                </Label>
+                <View style={grid}><Card>
+                  <Label color={c.error} bold>{data.zepp.message}</Label>
+                  <Label muted size={13}>
+                    Showing Apple Health where Zepp is missing
+                    {data.zepp.since ? ", since " + new Date(data.zepp.since).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) + "." : "."}
+                  </Label>
+                </Card></View>
               )}
               {tab === "Settings" ? (
                 <>
+                  {linked && (
+                    <View style={grid}>
+                      <Targets data={data} save={save} />
+                    </View>
+                  )}
                   <View style={grid}>
-                    <Card title="Private backend">
+                    <Card title="Appearance">
+                      <Segmented value={look} options={[["auto", "Automatic"], ["light", "Light"], ["dark", "Dark"]]} set={(value) => { setLook(value); void storage.set("look", value); }} />
+                    </Card>
+                    <Card title="Server">
                       {config.current && !editingServer ? (
                         <>
                           <Label bold>{config.current.url}</Label>
-                          <Label muted>Connected to your private backend.</Label>
+                          <Label muted>Connected.</Label>
                           <Button title="Edit connection" secondary action={() => setEditingServer(true)} />
                         </>
                       ) : (
@@ -647,14 +656,10 @@ function Fitness() {
                         <>
                           <Label muted>
                             {last
-                              ? "Last sync " + new Date(last).toLocaleString()
-                              : "No completed sync"}
+                              ? "Last synced " + new Date(last).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+                              : "Not synced yet"}
                           </Label>
-                          <Label muted>
-                            Read-only access. An empty result may mean missing
-                            data or restricted access. Review permissions in
-                            Health.
-                          </Label>
+                          <Label muted size={13}>Read-only. If something is missing, check permissions in the Health app.</Label>
                           <Button
                             secondary
                             title="Request access"
@@ -702,11 +707,6 @@ function Fitness() {
                       )}
                     </Card>
                   </View>
-                  {linked && (
-                    <View style={grid}>
-                      <Targets data={data} save={save} />
-                    </View>
-                  )}
                 </>
               ) : tab === "Today" || !data ? (
                 today
@@ -719,12 +719,7 @@ function Fitness() {
               ) : (
                 <>
                   <View style={grid}>
-                    <Card title="Lean bulk coach">
-                      <Label muted>
-                        Review your recorded activity and intake. Coaching is
-                        local unless an external provider is enabled on your
-                        server.
-                      </Label>
+                    <Card title="Ask about your data">
                       <View style={grid}>
                         <Button
                           secondary
@@ -739,6 +734,7 @@ function Fitness() {
                       </View>
                       <Field
                         title="Your question"
+                        hideTitle
                         multiline
                         value={question}
                         set={setQuestion}

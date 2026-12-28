@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { startBreak, startWorkout, stopWorkout, workoutStatus, WorkoutStatus } from "../health";
 import { ActivityType, storage } from "./data";
-import { Button, Field, Label, Theme } from "./ui";
+import { View } from "react-native";
+import { Button, Field, Label, Link, row, Theme } from "./ui";
 
 export const clock = (seconds: number) => Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 
@@ -42,6 +43,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
   const c = React.useContext(Theme);
   const [limits, setLimits] = useState({ high: "160", low: "110", gps: false });
   const [message, setMessage] = useState("");
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const { status } = workout;
 
   useEffect(() => {
@@ -69,7 +71,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
   const lost = status && (status.signalAge === undefined || status.signalAge > 10);
   return <>
     {status ? <>
-      <Label size={28} bold color={c.accent}>{status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>
+      <Label size={40} bold color={c.accent}>{status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>
       <Label bold color={lost ? c.error : c.ink}>
         {status.problem ?? (status.signalAge === undefined ? "Connecting to the strap…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
       </Label>
@@ -87,10 +89,18 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
       {status.phase === "working" && <Button title="Start break" action={() => void workout.startBreak()} />}
       <Button title="End workout" secondary action={() => void workout.end().then(onEnd)} />
     </> : <>
-      <Field title="Take a break at (bpm)" value={limits.high} set={(high) => setLimits({ ...limits, high })} number />
-      <Field title="Back to work at (bpm)" value={limits.low} set={(low) => setLimits({ ...limits, low })} number />
-      <Button title={limits.gps ? "Route (GPS): on" : "Route (GPS): off"} secondary action={() => setLimits({ ...limits, gps: !limits.gps })} />
-      <Button title={"Start workout"} action={() => void start()} />
+      <Button title="Start workout" action={() => void start()} />
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <View style={{ flex: 1 }}><Label size={13} muted>Break at {limits.high || 0} bpm, back at {limits.low || 0} · GPS {limits.gps ? "on" : "off"}</Label></View>
+        <Link title={alertsOpen ? "Done" : "Change"} action={() => setAlertsOpen(!alertsOpen)} />
+      </View>
+      {alertsOpen && <>
+        <View style={{ ...row, alignItems: "flex-start" }}>
+          <View style={{ flex: 1 }}><Field title="Break at (bpm)" value={limits.high} set={(high) => setLimits({ ...limits, high })} number /></View>
+          <View style={{ flex: 1 }}><Field title="Back at (bpm)" value={limits.low} set={(low) => setLimits({ ...limits, low })} number /></View>
+        </View>
+        <Button title={limits.gps ? "Turn GPS route off" : "Turn GPS route on"} secondary action={() => setLimits({ ...limits, gps: !limits.gps })} />
+      </>}
     </>}
     {!!message && <Label muted>{message}</Label>}
   </>;

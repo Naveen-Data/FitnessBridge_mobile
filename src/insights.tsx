@@ -1,31 +1,22 @@
 import React, { useContext, useState } from "react";
-import { microLabel } from "./foods";
 import { Platform, Pressable, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import Svg, { Circle, Line, Rect, Text as SvgText } from "react-native-svg";
-import { PhysiologyPoint, Snapshot, localDate, Macros } from "./data";
-import {
-  Button,
-  Card,
-  duration,
-  fmt,
-  grid,
-  Icon,
-  Label,
-  mint,
-  row,
-  Theme,
-} from "./ui";
+import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
+import { PhysiologyPoint, Snapshot, localDate, Macros, Workout } from "./data";
+import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile } from "./ui";
 
-const names = {
-  calories: "Calories",
-  protein: "Protein",
-  carbs: "Carbs",
-  fat: "Fat",
+const hues: Record<HistoryKey, Hue> = {
+  calories: "energy", protein: "protein", carbs: "carbs", fat: "fat", fiber: "steps",
+  sleep: "sleep", hrv: "hrv", restingHeartRate: "heart", weight: "weight", volume: "training",
 };
-export const macros = Object.keys(names) as (keyof Macros)[];
-export const macroLabel = (key: keyof Macros) =>
-  names[key] + (key === "calories" ? " (kcal)" : " (g)");
+/** "4:52 PM · 133 min · 1,153 kcal" */
+export const workoutLine = (workout: Workout) => [
+  workout.startedAt && new Date(workout.startedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
+  workout.duration ? fmt(workout.duration) + " min" : "",
+  workout.activityData?.distanceKm ? fmt(Number(workout.activityData.distanceKm)) + " km" : "",
+  workout.activityData?.calories ? fmt(Number(workout.activityData.calories)) + " kcal" : "",
+].filter(Boolean).join(" · ");
+const shortDate = (value: string) => new Date(value + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 type HistoryKey = "restingHeartRate" | "hrv" | "sleep" | "weight" | "volume" | "fiber" | keyof Macros;
 export function DatePicker({ value, set, minDate, maxDate, calendarOnly = false }: { value: string; set: (value: string) => void; minDate?: string; maxDate?: string; calendarOnly?: boolean }) {
@@ -38,10 +29,10 @@ export function DatePicker({ value, set, minDate, maxDate, calendarOnly = false 
     set(minDate && shifted < minDate ? minDate : maxDate && shifted > maxDate ? maxDate : shifted);
   };
   return <View style={{ gap: 8 }}><View style={calendarOnly ? { ...row, justifyContent: "flex-start" } : { flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
-    {calendarOnly ? <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)}><Label bold>{value} ▾</Label></Pressable> : <>
+    {calendarOnly ? <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)}><Label bold>{dayName(value)} ▾</Label></Pressable> : <>
     <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => shift(-1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>‹</Label></Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)} style={{ flex: 1, minWidth: 0, alignItems: "center" }}><Label bold>{value} ▾</Label></Pressable>
-    {value < today ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>›</Label></Pressable> : <Label muted>Today</Label>}
+    <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)} style={{ flex: 1, minWidth: 0, alignItems: "center" }}><Label bold>{dayName(value)} ▾</Label></Pressable>
+    {value < today ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>›</Label></Pressable> : <View style={{ width: 48 }} />}
     </>}
   </View>{open && <DateTimePicker value={new Date(`${value}T12:00:00`)} mode="date" display={Platform.OS === "ios" ? "inline" : "calendar"} minimumDate={minDate ? new Date(`${minDate}T00:00:00`) : undefined} maximumDate={new Date(`${maxDate && maxDate < today ? maxDate : today}T23:59:59`)} onChange={(event, selected) => { if (event.type === "dismissed") { setOpen(false); return; } if (selected) { const y = selected.getFullYear(); const m = String(selected.getMonth() + 1).padStart(2, "0"); const d = String(selected.getDate()).padStart(2, "0"); const picked = `${y}-${m}-${d}`; set(minDate && picked < minDate ? minDate : maxDate && picked > maxDate ? maxDate : picked); } setOpen(false); }} />}</View>;
 }
@@ -65,7 +56,7 @@ export function History({
   const values = days
     .map((d) => d[field])
     .filter((v): v is number => v != null);
-  const max = Math.max(...values, 1);
+  const max = Math.max(...values, 1), low = Math.min(...values);
   const oneDayScale: Record<HistoryKey, number> = {
     hrv: 120,
     restingHeartRate: 120,
@@ -94,35 +85,38 @@ export function History({
               ? field === "sleep" ? duration(avg) : fmt(avg) + " " + unit
               : field === "sleep" ? duration(selected?.sleep) : fmt(selected?.[field]) + " " + unit}{" "}
             <Label muted size={13}>
-              {days.length > 1 ? `average · ${values.length} days` : selected?.date ?? ""}
+              {days.length > 1 ? `average · ${values.length} days` : selected ? dayName(selected.date) : ""}
             </Label>
           </Label>
           {!!selection && <Label color={c.accent} bold>{selection}</Label>}
           <View style={{ ...row, gap: 4, height: 88, alignItems: "flex-end", justifyContent: selectedDate && days.length === 1 ? "center" : "flex-start" }}>
             {days.map((day) => {
               const n = day[field];
+              // Weight moves by fractions of a kilo, so it is a dot on a close scale, not a bar from zero.
+              const spot = field === "weight" && n != null ? 8 + (64 * (n - low)) / Math.max(2, max - low) : null;
               return (
                 <Pressable
                   key={day.date}
                   accessible
                   accessibilityLabel={day.date + " " + fmt(n) + " " + unit}
                   accessibilityRole="button"
-                  onPress={() => setSelection(day.date + " · " + (field === "sleep" ? duration(n) : fmt(n) + " " + unit))}
+                  onPress={() => setSelection(dayName(day.date) + " · " + (field === "sleep" ? duration(n) : fmt(n) + " " + unit))}
                   style={{
                     flex: selectedDate && days.length === 1 ? undefined : 1,
                     width: selectedDate && days.length === 1 ? 48 : undefined,
                     justifyContent: "flex-end",
-                    backgroundColor: n == null ? c.border : selectedDate && day.date !== selectedDate ? c.fill : c.accent,
-                    borderRadius: 6,
-                    height: n == null ? 2 : Math.max(4, (86 * n) / barScale),
+                    backgroundColor: spot != null ? "transparent" : n == null ? c.border : c.hue[hues[field]],
+                    opacity: n != null && selectedDate && day.date !== selectedDate ? 0.45 : 1,
+                    borderRadius: 4,
+                    height: spot != null ? 86 : n == null ? 2 : Math.max(4, (86 * n) / barScale),
                   }}
-                />
+                >{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Pressable>
               );
             })}
           </View>
           <View style={{ ...row, justifyContent: selectedDate && days.length === 1 ? "center" : "space-between" }}>
-            <Label muted size={12}>{days[0].date.slice(5)}</Label>
-            {days.length > 1 && <Label muted size={12}>{days[days.length - 1].date.slice(5)}</Label>}
+            <Label muted size={12}>{shortDate(days[0].date)}</Label>
+            {days.length > 1 && <Label muted size={12}>{shortDate(days[days.length - 1].date)}</Label>}
           </View>
         </>
       )}
@@ -130,49 +124,23 @@ export function History({
   );
 }
 
-export function Progress({ data, date = localDate() }: { data: Snapshot; date?: string }) {
-  const c = useContext(Theme);
-  const day = data.days.find((d) => d.date === date);
+/** Calories left as the headline, with a bar for each macro. */
+export function FoodSummary({ data, date }: { data: Snapshot; date: string }) {
+  const day = data.days.find((item) => item.date === date);
   const unknown = data.meals.filter((meal) => meal.date === date && meal.calories == null).length;
-  return (
-    <Card title="Daily intake">
-      {macros.map((key) => {
-        const value = day?.[key],
-          target = data.goals[key];
-        return (
-          <View key={key} style={{ gap: 8 }}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
-              <Label>{names[key]}</Label>
-              <Label bold>
-                {fmt(value)} / {fmt(target)} {key === "calories" ? "kcal" : "g"}
-              </Label>
-            </View>
-            <View
-              style={{ height: 7, backgroundColor: c.border, borderRadius: 5 }}
-            >
-              {target && value != null ? (
-                <View
-                  style={{
-                    height: 7,
-                    width: (Math.min(100, (100 * value) / target) +
-                      "%") as `${number}%`,
-                    backgroundColor: c.accent,
-                    borderRadius: 5,
-                  }}
-                />
-              ) : null}
-            </View>
-          </View>
-        );
-      })}
-      <Label muted>Fiber {fmt(day?.fiber)} g</Label>
-      {unknown > 0 && <Label muted>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so these totals are low.</Label>}
-      {!!day?.micronutrients && Object.keys(day.micronutrients).length > 0 && <Label muted>{Object.entries(day.micronutrients).map(([key, value]) => microLabel(key, fmt(value))).join(" · ")}</Label>}
-      <Label muted>
-        Weight {fmt(day?.weight)} / {fmt(data.goals.targetWeight)} kg
-      </Label>
-    </Card>
-  );
+  const eaten = day?.calories ?? 0, target = data.goals.calories;
+  const left = target ? Math.round(target - eaten) : null;
+  return <>
+    <View>
+      <Label size={34} bold>{fmt(Math.round(left == null ? eaten : Math.abs(left)))} <Label size={15} muted>{left == null ? "kcal eaten" : left < 0 ? "kcal over" : "kcal left"}</Label></Label>
+    </View>
+    <Bar title="Calories" text={`${fmt(Math.round(eaten))}${target ? " / " + fmt(target) : ""} kcal`} share={target ? eaten / target : 0} hue="energy" />
+    {(["protein", "carbs", "fat"] as const).map((key) => {
+      const value = day?.[key] ?? 0, goal = data.goals[key];
+      return <Bar key={key} title={key[0].toUpperCase() + key.slice(1)} text={`${fmt(Math.round(value))}${goal ? " / " + fmt(goal) : ""} g`} share={goal ? value / goal : 0} hue={key} />;
+    })}
+    {unknown > 0 && <Label muted size={12}>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so these totals are low.</Label>}
+  </>;
 }
 
 function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string; end: string; selectingStart: boolean; onSelect: (value: string) => void }) {
@@ -186,13 +154,13 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
   const monthStart = year + "-" + String(monthIndex + 1).padStart(2, "0") + "-01";
   const moveMonth = (amount: number) => setMonth(new Date(year, monthIndex + amount, 1, 12));
   const inRange = (value: string) => value >= start && value <= end;
-  return <Card>
+  return <View style={grid}><Card>
     <View style={{ ...row, justifyContent: "space-between" }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => moveMonth(-1)}><Label size={22} bold>‹</Label></Pressable>
       <Label bold>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Label>
       <Pressable accessibilityRole="button" accessibilityLabel="Next month" disabled={monthStart >= today.slice(0, 7) + "-01"} onPress={() => moveMonth(1)}><Label size={22} bold muted={monthStart >= today.slice(0, 7) + "-01"}>›</Label></Pressable>
     </View>
-    <Label muted>{selectingStart ? "Select start date" : "Select end date (up to 730 days)"} · {start} – {end}</Label>
+    <Label muted>{selectingStart ? "Pick the first day" : "Pick the last day"} · {shortDate(start)} – {shortDate(end)}</Label>
     <View style={{ flexDirection: "row", justifyContent: "space-around" }}>{["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <View key={day + index} style={{ width: "14.28%", alignItems: "center", paddingVertical: 6 }}><Label size={12} muted>{day}</Label></View>)}</View>
     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
       {Array.from({ length: firstWeekday }, (_, index) => <View key={"blank-" + index} style={{ width: "14.28%", height: 42 }} />)}
@@ -202,13 +170,14 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
         const endpoint = value === start || value === end;
         const disabled = value > today || (!selectingStart && Math.abs(Date.parse(value) - Date.parse(start)) > 729 * 86400000);
         return <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: endpoint, disabled }} disabled={disabled} onPress={() => onSelect(value)} style={{ width: "14.28%", height: 42, alignItems: "center", justifyContent: "center", backgroundColor: inRange(value) ? c.fill : "transparent", opacity: disabled ? 0.35 : 1 }}>
-          <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: endpoint ? c.accent : "transparent" }}><Label size={14} bold={endpoint} color={endpoint ? c.panel : c.ink}>{day}</Label></View>
+          <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: endpoint ? c.accent : "transparent" }}><Label size={14} bold={endpoint} color={endpoint ? c.onAccent : c.ink}>{day}</Label></View>
         </Pressable>;
       })}
     </View>
-  </Card>;
+  </Card></View>;
 }
 
+const loadNames = { atl: "Fatigue", ctl: "Fitness", tsb: "Form" };
 function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: number }) {
   const c = useContext(Theme);
   const [selectionState, setSelectionState] = useState({ key: "", value: "" });
@@ -229,38 +198,39 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
     const maximum = Math.max(1, ...values.map(Math.abs));
     const average = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     return <View style={{ flex: 1, minWidth: 85, gap: 8 }}>
-      <Label muted size={13} bold>{field.toUpperCase()}</Label>
+      <Label muted size={13} bold>{loadNames[field]}</Label>
       <Label size={20} bold>{fmt(span === 1 ? loads.find((item) => item.date === date)?.[field] : average)}</Label>
-      <View style={{ ...row, gap: 2, height: 58, alignItems: "flex-end" }}>{loads.map((item) => {
+      {span > 1 && <View style={{ ...row, gap: 2, height: 58, alignItems: "flex-end" }}>{loads.map((item) => {
         const value = item[field];
-        return <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " " + field + " " + fmt(value)} onPress={() => setSelection(item.date + " · " + field.toUpperCase() + " " + fmt(value))} style={{ flex: 1, justifyContent: "flex-end", height: 58 }}><View style={{ height: value == null ? 2 : Math.max(3, 54 * Math.abs(value) / maximum), backgroundColor: value == null ? c.border : color, borderRadius: 3, opacity: item.date === date ? 1 : 0.55 }} /></Pressable>;
-      })}</View>
+        return <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " " + field + " " + fmt(value)} onPress={() => setSelection(dayName(item.date) + " · " + loadNames[field] + " " + fmt(value))} style={{ flex: 1, justifyContent: "flex-end", height: 58 }}><View style={{ height: value == null ? 2 : Math.max(3, 54 * Math.abs(value) / maximum), backgroundColor: value == null ? c.border : color, borderRadius: 3, opacity: item.date === date ? 1 : 0.55 }} /></Pressable>;
+      })}</View>}
     </View>;
   };
   return <>
-    <Card title={span === 1 ? `Zepp stress · ${date}` : `Zepp stress · ${span} days`}>
+    <Card title="Stress">
       {stressDays.length ? <>
-        <Label>{span === 1 ? "Average " + fmt(stress?.avg_stress) + " · range " + fmt(stress?.min_stress) + "–" + fmt(stress?.max_stress) : "Average " + fmt(stressAvg) + " across " + stressDays.length + " days"}</Label>
+        <Label size={24} bold>{fmt(span === 1 ? stress?.avg_stress : stressAvg)} <Label size={13} muted>average{span === 1 && stress ? ` · ${fmt(stress.min_stress)} to ${fmt(stress.max_stress)}` : ""}</Label></Label>
         {!!selection && <Label color={c.accent} bold>{selection}</Label>}
-        {span === 1 && stress?.readings?.length ? <View style={{ ...row, gap: 1, height: 86, alignItems: "flex-end" }}>{stress.readings.map((point, index) => <Pressable key={point.time + "-" + index} accessibilityRole="button" accessibilityLabel={new Date(point.time).toLocaleTimeString() + " stress " + point.value} onPress={() => setSelection(new Date(point.time).toLocaleTimeString() + " · stress " + point.value)} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, point.value * 0.84), backgroundColor: stressColors(point.value), borderRadius: 2 }} /></Pressable>)}</View> : <View style={{ ...row, gap: 4, height: 86, alignItems: "flex-end" }}>{stressDays.map((item) => <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " average stress " + fmt(item.avg_stress)} onPress={() => setSelection(item.date + " · average stress " + fmt(item.avg_stress))} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, (item.avg_stress || 0) * 0.84), backgroundColor: stressColors(item.avg_stress || 0), borderRadius: 4 }} /></Pressable>)}</View>}
+        {span === 1 && stress?.readings?.length ? <View style={{ ...row, gap: 1, height: 86, alignItems: "flex-end" }}>{stress.readings.map((point, index) => <Pressable key={point.time + "-" + index} accessibilityRole="button" accessibilityLabel={new Date(point.time).toLocaleTimeString() + " stress " + point.value} onPress={() => setSelection(new Date(point.time).toLocaleTimeString() + " · stress " + point.value)} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, point.value * 0.84), backgroundColor: stressColors(point.value), borderRadius: 2 }} /></Pressable>)}</View> : <View style={{ ...row, gap: 4, height: 86, alignItems: "flex-end" }}>{stressDays.map((item) => <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " average stress " + fmt(item.avg_stress)} onPress={() => setSelection(dayName(item.date) + " · average stress " + fmt(item.avg_stress))} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, (item.avg_stress || 0) * 0.84), backgroundColor: stressColors(item.avg_stress || 0), borderRadius: 4 }} /></Pressable>)}</View>}
         <View style={row}>{[["Relaxed", "#67d6a0"], ["Normal", "#65a9ee"], ["Medium", "#f1b456"], ["High", "#ef6e72"]].map(([label, color]) => <View key={label} style={row}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /><Label size={11} muted>{label}</Label></View>)}</View>
-      </> : <Label muted>No Zepp stress readings for this date range. Sync or backfill the range.</Label>}
+      </> : <Label muted>No stress readings for these dates.</Label>}
     </Card>
-    <Card title={`Training load · ${span} day${span === 1 ? "" : "s"}`}>
-      {loads.length ? <>{week?.weekly_load != null && <Label>7-day load {fmt(week.weekly_load)} · optimal {fmt(week.optimal_min)}–{fmt(week.optimal_max)}</Label>}<View style={{ ...row, alignItems: "flex-start" }}>{metric("atl", "#ef777c")}{metric("ctl", "#64b9e8")}{metric("tsb", "#9b85e9")}</View></> : <Label muted>No Zepp training-load data. Run the chart backfill for this date range.</Label>}
+    <Card title="Training load">
+      {loads.length ? <>{week?.weekly_load != null && <Label size={24} bold>{fmt(week.weekly_load)} <Label size={13} muted>over 7 days · best between {fmt(week.optimal_min)} and {fmt(week.optimal_max)}</Label></Label>}<View style={{ ...row, alignItems: "flex-start" }}>{metric("atl", c.hue.heart)}{metric("ctl", c.hue.training)}{metric("tsb", c.hue.awake)}</View></> : <Label muted>No training load for these dates.</Label>}
     </Card>
   </>;
 }
 
-function PhysiologyChart({ data, date, span, metric, title, unit }: {
+function PhysiologyChart({ data, date, span, metric, title, unit, children }: React.PropsWithChildren<{
   data: Snapshot;
   date: string;
   span: number;
   metric: PhysiologyPoint["metric"];
   title: string;
   unit: string;
-}) {
+}>) {
   const c = useContext(Theme);
+  const color = c.hue[hues[metric]];
   const [selectionState, setSelectionState] = useState({ key: "", value: "" });
   const selectionKey = `${date}:${span}:${metric}`;
   const selection = selectionState.key === selectionKey ? selectionState.value : "";
@@ -279,10 +249,10 @@ function PhysiologyChart({ data, date, span, metric, title, unit }: {
     ? dailyValues.reduce((sum, value) => sum + value, 0) / dailyValues.length
     : null;
   const height = 124;
-  const stageColor: Record<string, string> = { deep: "#6158d9", core: "#5a9deb", rem: "#ba79e4", awake: "#e89a58", asleep: "#74b8d8" };
   const values = points.map((point) => point.value).filter((value): value is number => value != null);
-  const min = metric === "hrv" ? 0 : metric === "restingHeartRate" ? 35 : 0;
-  const max = metric === "hrv" ? Math.max(150, ...values) : metric === "restingHeartRate" ? Math.max(120, ...values) : 720;
+  // Heart readings move by a few beats, so the scale follows them. Sleep bars start at zero.
+  const min = sleep ? 0 : Math.floor((Math.min(...values) - 5) / 5) * 5;
+  const max = sleep ? 720 : Math.ceil((Math.max(...values) + 5) / 5) * 5;
   const y = (value: number) => 12 + 86 * (1 - Math.max(0, Math.min(1, (value - min) / (max - min || 1))));
   const sleepTotals = new Map<string, number>();
   if (sleep && span > 1) for (const day of data.days) {
@@ -299,19 +269,19 @@ function PhysiologyChart({ data, date, span, metric, title, unit }: {
   const domainEnd = Math.min(windowEnd, plottedTimes.length ? Math.max(...plottedTimes) + padding : windowEnd);
   const x = (timestamp: string | number) => 20 + ((new Date(timestamp).getTime() - domainStart) / Math.max(60000, domainEnd - domainStart)) * 320;
   return <Card title={title}>
-    <Label muted size={13}>{overnight ? "From 6 pm the previous day" : span === 1 ? "Samples across the day" : "Daily samples · ending " + date} · {unit} · Tap a mark for details</Label>
-    <Label size={23} bold>{sleep ? duration(span === 1 ? selectedDay?.sleep : periodAverage) : fmt(span === 1 ? selectedDay?.[metric] : periodAverage)} <Label size={13} muted>{span > 1 ? "average" : sleep ? "sleep" : unit}</Label></Label>
+    <Label size={23} bold>{sleep ? duration(span === 1 ? selectedDay?.sleep : periodAverage) : fmt(span === 1 ? selectedDay?.[metric] : periodAverage)} <Label size={13} muted>{sleep ? "" : unit + " "}{span > 1 ? "average" : ""}</Label></Label>
     {!!selection && <Label color={c.accent} bold>{selection}</Label>}
-    {sleep && span > 1 ? <Svg width="100%" height={height} viewBox="0 0 360 124">
+    {!sleep && points.length < 2 ? null : sleep && span > 1 ? <Svg width="100%" height={height} viewBox="0 0 360 124">
       <Line x1="20" y1="102" x2="340" y2="102" stroke={c.border} />
       {[0, 1, 2, 3, 4].map((index) => {
         const position = 20 + index * 80;
         const timestamp = domainStart + (index / 4) * (domainEnd - domainStart);
-        const label = new Date(timestamp).toLocaleDateString(undefined, { month: "2-digit", day: "2-digit" });
+        const label = shortDate(localDate(new Date(Math.min(timestamp, new Date(date + "T12:00:00").getTime()))));
         return <React.Fragment key={label + index}><Line x1={position} y1="8" x2={position} y2="102" stroke={c.border} strokeDasharray="2 4" /><SvgText x={position} y="120" fill={c.muted} fontSize="9" textAnchor="middle">{label}</SvgText></React.Fragment>;
       })}
       {[...sleepTotals].map(([key, total]) => {
-        return <Circle key={key} cx={x(new Date(key + "T12:00:00").getTime())} cy={y(total)} r="5" fill={c.accent} onPress={() => setSelection(key + " · " + duration(total) + " asleep")} accessibilityLabel={key + " " + duration(total)} />;
+        const width = Math.min(26, 240 / span);
+        return <Rect key={key} x={Math.min(340 - width, Math.max(20, x(new Date(key + "T12:00:00").getTime()) - width / 2))} y={y(total)} width={width} height={102 - y(total)} rx="3" fill={color} onPress={() => setSelection(dayName(key) + " · " + duration(total) + " asleep")} accessibilityLabel={key + " " + duration(total)} />;
       })}
     </Svg> : <Svg width="100%" height={height} viewBox="0 0 360 124">
       <Line x1="20" y1="102" x2="340" y2="102" stroke={c.border} />
@@ -320,21 +290,29 @@ function PhysiologyChart({ data, date, span, metric, title, unit }: {
         const timestamp = domainStart + (index / 4) * (domainEnd - domainStart);
         const label = span === 1
           ? new Date(timestamp).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
-          : new Date(timestamp).toLocaleDateString(undefined, { month: "2-digit", day: "2-digit" });
+          : shortDate(localDate(new Date(Math.min(timestamp, new Date(date + "T12:00:00").getTime()))));
         return <React.Fragment key={label + "-" + index}><Line x1={position} y1="8" x2={position} y2="102" stroke={c.border} strokeDasharray="2 4" /><SvgText x={position} y="120" fill={c.muted} fontSize="9" textAnchor="middle">{label}</SvgText></React.Fragment>;
       })}
       {sleep ? points.map((point, index) => {
         const left = Math.max(20, x(point.start));
         const right = Math.min(340, x(point.end));
-        return <Rect key={point.start + index} x={left} y="40" width={Math.max(1, right - left)} height="32" rx="3" fill={stageColor[point.stage || ""] || c.accent} onPress={() => setSelection(new Date(point.start).toLocaleString() + "–" + new Date(point.end).toLocaleTimeString() + " · " + (point.stage || "sleep") + " · " + duration(point.value))} accessibilityLabel={(point.stage || "sleep") + " " + duration(point.value)} />;
-      }) : points.map((point, index) => point.value == null ? null : <Circle key={point.start + index} cx={x(point.start)} cy={y(point.value)} r="4" fill={c.accent} onPress={() => setSelection(point.date + " " + new Date(point.start).toLocaleTimeString() + " · " + fmt(point.value) + " " + unit)} accessibilityLabel={point.date + " " + new Date(point.start).toLocaleTimeString() + " " + point.value + " " + unit} />)}
+        return <Rect key={point.start + index} x={left} y="40" width={Math.max(1, right - left)} height="32" rx="3" fill={c.hue[point.stage as Hue] || color} onPress={() => setSelection(new Date(point.start).toLocaleString() + "–" + new Date(point.end).toLocaleTimeString() + " · " + (point.stage || "sleep") + " · " + duration(point.value))} accessibilityLabel={(point.stage || "sleep") + " " + duration(point.value)} />;
+      }) : <>
+        <SvgText x="342" y={y(max) + 4} fill={c.muted} fontSize="9">{max}</SvgText>
+        <SvgText x="342" y={y(min) + 4} fill={c.muted} fontSize="9">{min}</SvgText>
+        <Polyline points={points.filter((point) => point.value != null).map((point) => x(point.start) + "," + y(point.value!)).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+        {points.map((point, index) => point.value == null ? null : <Circle key={point.start + index} cx={x(point.start)} cy={y(point.value)} r="4" fill={color} onPress={() => setSelection(dayName(point.date) + " · " + fmt(point.value) + " " + unit)} accessibilityLabel={point.date + " " + new Date(point.start).toLocaleTimeString() + " " + point.value + " " + unit} />)}
+      </>}
     </Svg>}
     {(sleep && span > 1 ? !sleepTotals.size : !points.length) && <Label muted>No readings for this date range.</Label>}
-    {sleep && span === 1 && <View style={row}>{[["Deep", "#6158d9"], ["Core", "#5a9deb"], ["REM", "#ba79e4"], ["Awake", "#e89a58"]].map(([label, color]) => <View key={label} style={row}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /><Label size={11} muted>{label}</Label></View>)}</View>}
+    {children}
   </Card>;
 }
 
+const stageHue = (name: string): Hue => (name === "asleep" ? "sleep" : (name as Hue));
+
 export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart }: { recoveryStart?: string; setRecoveryStart: (date?: string) => void; data: Snapshot; date: string; setDate: (value: string) => void }) {
+  const c = useContext(Theme);
   const [span, setSpan] = useState(7);
   const customRange = !!recoveryStart;
   const [selectingStart, setSelectingStart] = useState(true);
@@ -360,20 +338,15 @@ export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart 
   const sleepAverage = sleepValues.length ? sleepValues.reduce((sum, value) => sum + value, 0) / sleepValues.length : null;
   return (
     <>
-      <View style={{ ...row, flexWrap: "wrap" }}>
-        {[1, 7, 30].map((n) => (
-          <Button
-            key={n}
-            title={n === 1 ? "1 day" : n + " days"}
-            secondary={customRange || span !== n}
-            action={() => { setSpan(n); setRecoveryStart(undefined); }}
-          />
-        ))}
-        <Button title="Custom range" secondary={!customRange} action={() => {
+      <Segmented value={customRange ? "custom" : String(span)} options={[["1", "Day"], ["7", "7 days"], ["30", "30 days"], ["custom", "Custom"]]} set={(value) => {
+        if (value === "custom") {
           setRecoveryStart(date);
           setSelectingStart(true);
-        }} />
-      </View>
+        } else {
+          setSpan(Number(value));
+          setRecoveryStart(undefined);
+        }
+      }} />
       {customRange ? <RangeCalendar start={customStart} end={date} selectingStart={selectingStart} onSelect={(selected) => {
         if (selectingStart) {
           setRecoveryStart(selected);
@@ -390,41 +363,28 @@ export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart 
         }
       }} /> : <DatePicker value={date} set={(selected) => { setDate(selected); setSpan(1); }} />}
       {days.length < chartSpan || rangeStart < data.physiologyFrom || date > data.physiologyTo
-        ? <Label muted>Waiting for the full date range…</Label>
+        ? <Label muted>Loading these dates…</Label>
         : <>
       <View style={grid}>
+        <PhysiologyChart data={data} date={date} span={chartSpan} metric="sleep" title="Sleep" unit="">
+          {(chartSpan === 1 ? day?.sleep : sleepAverage) != null && stageTotal > 0 && <>
+            {chartSpan > 1 && <>
+              <Label muted size={13}>Average night</Label>
+              <View style={{ flexDirection: "row", gap: 2, height: 14, overflow: "hidden", borderRadius: 7 }}>
+                {Object.entries(stageValues).filter(([, minutes]) => minutes != null && minutes > 0).map(([name, minutes]) =>
+                  <View key={name} accessibilityLabel={`${name} ${duration(minutes)}`} style={{ flex: minutes || 0, backgroundColor: c.hue[stageHue(name)] }} />)}
+              </View>
+            </>}
+            <View style={{ ...row, flexWrap: "wrap", rowGap: 6, columnGap: 18 }}>
+              {Object.entries(stageValues).filter(([, minutes]) => minutes != null).map(([name, minutes]) =>
+                <View key={name} style={{ ...row, gap: 6 }}><Dot hue={stageHue(name)} /><Label size={13} muted>{name === "rem" ? "REM" : name === "asleep" ? "Other sleep" : name[0].toUpperCase() + name.slice(1)}</Label><Label size={13} bold>{duration(minutes)}</Label></View>)}
+            </View>
+          </>}
+        </PhysiologyChart>
         <PhysiologyChart data={data} date={date} span={chartSpan} metric="hrv" title="Heart rate variability" unit="ms" />
         <PhysiologyChart data={data} date={date} span={chartSpan} metric="restingHeartRate" title="Resting heart rate" unit="bpm" />
-        <PhysiologyChart data={data} date={date} span={chartSpan} metric="sleep" title="Sleep duration" unit={chartSpan === 1 ? "sleep stages by hour" : "daily sleep"} />
-        <Card title={chartSpan === 1 ? date + " sleep" : `Average sleep stages · ${customRange ? `${customStart} to ${date}` : span + " days"}`}>
-          {(chartSpan === 1 ? day?.sleep : sleepAverage) != null ? (
-            <>
-              {chartSpan > 1 && <Label size={20} bold>{duration(sleepAverage)} <Label size={13} muted>average asleep per day</Label></Label>}
-              <View style={{ flexDirection: "row", height: 18, overflow: "hidden", borderRadius: 9, backgroundColor: "#324542" }}>
-                {Object.entries(stageValues).filter(([, minutes]) => minutes != null && minutes > 0).map(([name, minutes]) => {
-                  const colors: Record<string, string> = { deep: "#6158d9", core: "#5a9deb", rem: "#ba79e4", asleep: "#74b8d8", awake: "#e89a58" };
-                  return <View key={name} accessibilityLabel={`${name} ${duration(minutes)}`} style={{ width: `${Math.max(1, (100 * (minutes || 0)) / (stageTotal || 1))}%` as `${number}%`, backgroundColor: colors[name] || "#74b8d8" }} />;
-                })}
-              </View>
-              {Object.entries(stageValues).filter(([, minutes]) => minutes != null).map(([name, min]) => {
-                const colors: Record<string, string> = { deep: "#6158d9", core: "#5a9deb", rem: "#ba79e4", asleep: "#74b8d8", awake: "#e89a58" };
-                return <View key={name} style={{ ...row, justifyContent: "space-between" }}>
-                  <View style={row}><View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors[name] || "#74b8d8" }} /><Label>{name === "rem" ? "REM" : name === "asleep" ? "Unspecified sleep" : name[0].toUpperCase() + name.slice(1)}</Label></View>
-                  <Label bold>{duration(min)}</Label>
-                </View>;
-              })}
-            </>
-          ) : (
-            <Label muted>{chartSpan === 1 ? "Sleep stages appear after syncing Zepp." : "No sleep data in this date range."}</Label>
-          )}
-        </Card>
       </View>
       <View style={grid}><ZeppCharts data={data} date={date} span={chartSpan} /></View>
-      <View style={grid}>
-        <Card title="Recovery notes">
-          <Label>{day?.summary?.replace(/(\d+(?:\.\d+)?) min asleep/, (_m, min) => `${duration(Number(min))} asleep`) || "Sync more days to establish a baseline."}</Label>
-        </Card>
-      </View>
       </>}
     </>
   );
@@ -432,123 +392,54 @@ export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart 
 
 export function Today({
   data,
-  coach,
-  settings,
+  open,
   last,
   date,
   setDate,
 }: {
   data?: Snapshot;
-  coach: () => void;
-  settings: () => void;
+  open: (tab: "Recovery" | "Nutrition" | "Training" | "Coach" | "Settings") => void;
   last: string;
   date: string;
   setDate: (date: string) => void;
 }) {
-  const day = data?.days.find((d) => d.date === date),
-    c = useContext(Theme);
-  const weight = day?.weight;
-  const bmi = day?.bmi ?? (weight != null && data?.goals.heightCm ? weight / (data.goals.heightCm / 100) ** 2 : null);
-  const metrics = [
-    ["Steps", fmt(day?.steps), "steps"],
-    ["Active energy", fmt(day?.activeCalories), "kcal"],
-    ["Sleep", duration(day?.sleep), ""],
-    ["Resting HR", fmt(day?.restingHeartRate), "bpm"],
-    ["HRV", fmt(day?.hrv), "ms"],
-    ["Latest HR", fmt(day?.heartRate), "bpm"],
-    ["Body weight", fmt(weight), "kg"],
-    ["BMI", fmt(bmi), "kg/m²"],
-  ];
+  const c = useContext(Theme);
+  if (!data) return <View style={grid}><Card title="Connect your private server">
+    <Label muted>Set it up in Settings to log meals and workouts and see your trends.</Label>
+    <Button title="Open settings" action={() => open("Settings")} />
+  </Card></View>;
+  const day = data.days.find((d) => d.date === date);
+  const workouts = data.workouts.filter((workout) => workout.date === date);
+  const title = (text: string) => <Label bold size={17}>{text}</Label>;
   return (
     <>
       <DatePicker value={date} set={setDate} />
-      <View
-        style={{
-          backgroundColor: "#133e39",
-          borderRadius: 24,
-          padding: 22,
-          gap: 14,
-        }}
-      >
-        <View style={row}>
-          <Icon name="Coach" color={mint} />
-          <Label color={mint} bold size={13}>
-            COACH BRIEF
-          </Label>
-        </View>
-        <Label color="#f5fff9" size={data ? 18 : 24} bold={!data}>
-          {data
-              ? day?.summary?.replace(/(\d+(?:\.\d+)?) min asleep/, (_m, min) => `${duration(Number(min))} asleep`) ||
-              "Sync Apple Health or add a log to see your daily summary."
-            : "Connect your private fitness server"}
-        </Label>
-        {!data && (
-          <Label color="#c2ded9">
-            Set up the backend in Settings to log meals and workouts, review
-            trends and start coaching.
-          </Label>
-        )}
-        <View style={row}>
-          <Button
-            title={data ? "Ask coach  →" : "Open settings  →"}
-            action={data ? coach : settings}
-          />
-        </View>
-      </View>
-      <View
-        style={{ ...row, justifyContent: "space-between", flexWrap: "wrap" }}
-      >
-        <Label bold size={19}>
-          Daily metrics
-        </Label>
-        <Label size={12} muted>
-          {last
-            ? "Synced " + new Date(last).toLocaleString()
-            : "No Health sync yet"}
-        </Label>
-      </View>
+      <View style={grid}><Card>
+        <View style={{ ...row, justifyContent: "space-between" }}>{title("Food")}<Link title="Log food" action={() => open("Nutrition")} /></View>
+        <FoodSummary data={data} date={date} />
+      </Card></View>
+      {title("Body")}
       <View style={grid}>
-        {metrics.map(([name, value, unit]) => (
-          <View
-            key={name}
-            style={{
-              backgroundColor: c.panel,
-              borderRadius: 18,
-              padding: 16,
-              flexBasis: "22%",
-              flexGrow: 1,
-              minWidth: 130,
-              gap: 8,
-            }}
-          >
-            <Label muted size={14} bold>
-              {name}
-            </Label>
-            <Label size={24} bold>
-              {value}{" "}
-              <Label muted size={13}>
-                {unit}
-              </Label>
-            </Label>
-          </View>
-        ))}
+        <Tile title="Steps" value={fmt(day?.steps)} hue="steps" />
+        <Tile title="Active" value={fmt(day?.activeCalories)} unit="kcal" hue="energy" />
+        <Tile title="Weight" value={fmt(day?.weight)} unit="kg" hue="weight" />
       </View>
-      {data && (
-        <View style={grid}>
-          <Progress data={data} date={date} />
-          <History
-          days={data.days.filter((item) => item.date <= date).slice(-7)}
-            field="volume"
-            title="Training · 7 days"
-            unit="kg"
-          selectedDate={date}
-          />
-        </View>
-      )}
-      <Label muted size={13}>
-        Dashes indicate missing data. Wearable energy and recovery readings are
-        estimates.
-      </Label>
+      {title("Sleep and recovery")}
+      <View style={grid}>
+        <Tile title="Sleep" value={duration(day?.sleep)} hue="sleep" action={() => open("Recovery")} />
+        <Tile title="Rest HR" value={fmt(day?.restingHeartRate)} unit="bpm" hue="heart" action={() => open("Recovery")} />
+        <Tile title="HRV" value={fmt(day?.hrv)} unit="ms" hue="hrv" action={() => open("Recovery")} />
+      </View>
+      <View style={grid}><Card>
+        <View style={{ ...row, justifyContent: "space-between" }}>{title("Workouts")}<Link title={date === localDate() ? "Start one" : "Open training"} action={() => open("Training")} /></View>
+        {!workouts.length && <Label muted>None on this day.</Label>}
+        {workouts.map((workout, index) => <View key={String(workout.id) + index} style={{ gap: 2, borderTopWidth: index ? 1 : 0, borderColor: c.border, paddingTop: index ? 11 : 0 }}>
+          <Label bold>{workout.name}</Label>
+          <Label muted size={13}>{workoutLine(workout)}</Label>
+        </View>)}
+      </Card></View>
+      <Button secondary title="Ask the coach about your day" action={() => open("Coach")} />
+      {!!last && <Label size={12} muted>Last synced {new Date(last).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</Label>}
     </>
   );
 }
