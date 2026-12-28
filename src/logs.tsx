@@ -445,11 +445,16 @@ const defaultGroups: Record<string, string[]> = {
   "Full body": ["Chest", "Back", "Shoulders", "Quadriceps", "Hamstrings", "Glutes", "Biceps", "Triceps", "Calves", "Abs"],
 };
 const groupExercises: Record<string, string[]> = {
-  Chest: ["Bench press", "Incline dumbbell press", "Cable fly"], Shoulders: ["Overhead press", "Lateral raise", "Face pull"],
-  Triceps: ["Triceps pushdown", "Skull crusher", "Overhead triceps extension"], Back: ["Lat pulldown", "Barbell row", "Seated cable row"],
-  Biceps: ["Dumbbell curl", "Barbell curl", "Hammer curl"], Quadriceps: ["Squat", "Leg press", "Leg extension"],
-  Hamstrings: ["Romanian deadlift", "Leg curl"], Glutes: ["Hip thrust", "Bulgarian split squat"],
-  Calves: ["Standing calf raise", "Seated calf raise"], Abs: ["Plank", "Cable crunch"],
+  Chest: ["Bench press", "Incline bench press", "Decline bench press", "Dumbbell bench press", "Incline dumbbell press", "Machine chest press", "Cable fly", "Dumbbell fly", "Pec deck", "Push-up", "Chest dip"],
+  Shoulders: ["Overhead press", "Dumbbell shoulder press", "Arnold press", "Machine shoulder press", "Lateral raise", "Cable lateral raise", "Front raise", "Rear delt fly", "Face pull", "Upright row", "Shrug"],
+  Triceps: ["Triceps pushdown", "Rope pushdown", "Skull crusher", "Overhead triceps extension", "Close-grip bench press", "Triceps dip", "Triceps kickback", "Single-arm pushdown"],
+  Back: ["Deadlift", "Pull-up", "Chin-up", "Lat pulldown", "Barbell row", "Dumbbell row", "One-arm row", "T-bar row", "Seated cable row", "Chest-supported row", "Straight-arm pulldown", "Back extension", "Rack pull"],
+  Biceps: ["Dumbbell curl", "Barbell curl", "EZ-bar curl", "Hammer curl", "Incline dumbbell curl", "Preacher curl", "Concentration curl", "Cable curl"],
+  Quadriceps: ["Squat", "Front squat", "Hack squat", "Goblet squat", "Leg press", "Leg extension", "Walking lunge", "Reverse lunge", "Bulgarian split squat", "Step-up"],
+  Hamstrings: ["Romanian deadlift", "Stiff-leg deadlift", "Leg curl", "Seated leg curl", "Nordic curl", "Good morning", "Single-leg Romanian deadlift"],
+  Glutes: ["Hip thrust", "Glute bridge", "Sumo deadlift", "Cable kickback", "Hip abduction", "Bulgarian split squat", "Kettlebell swing"],
+  Calves: ["Standing calf raise", "Seated calf raise", "Leg press calf raise", "Single-leg calf raise", "Tibialis raise"],
+  Abs: ["Plank", "Side plank", "Cable crunch", "Crunch", "Hanging leg raise", "Lying leg raise", "Russian twist", "Ab wheel rollout", "Mountain climber"],
 };
 type ActivityField = { key: string; title: string; number?: boolean; options?: string[] };
 function ChoiceScroll({ children }: React.PropsWithChildren) {
@@ -634,7 +639,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     ...[...frequency.keys()].sort((a, b) => (frequency.get(b) || 0) - (frequency.get(a) || 0)),
     ...muscleGroups.flatMap((group) => groupExercises[group] || []),
   ])];
-  const visibleExercises = exerciseOptions.filter((item) => !exerciseSearch.trim() || item.toLowerCase().includes(exerciseSearch.trim().toLowerCase()));
+  // Typing searches every exercise, not only the muscle groups picked for today.
+  const searchable = exerciseSearch.trim() ? [...new Set([...exerciseOptions, ...Object.values(groupExercises).flat()])] : exerciseOptions;
+  const visibleExercises = searchable.filter((item) => item.toLowerCase().includes(exerciseSearch.trim().toLowerCase()));
   const repOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
   function loadOptions(exerciseName: string) {
     const counts = new Map<number, number>();
@@ -883,7 +890,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
                   }) : <View style={{ padding: 14 }}><Label muted>No matching exercise.</Label></View>}
                 </ScrollView>
               </View>
-              {!!exerciseSearch.trim() && !exerciseOptions.some((exercise) => exercise.toLowerCase() === exerciseSearch.trim().toLowerCase()) && <Button secondary title={'Add custom exercise: ' + exerciseSearch.trim()} action={() => addExercise(exerciseSearch.trim())} />}
+              {!!exerciseSearch.trim() && !searchable.some((exercise) => exercise.toLowerCase() === exerciseSearch.trim().toLowerCase()) && <Button secondary title={'Add custom exercise: ' + exerciseSearch.trim()} action={() => addExercise(exerciseSearch.trim())} />}
             </View>}
             {!moves.length && !exercisePickerOpen && <Label muted>No exercises yet. Tap Add exercise to choose one.</Label>}
             {moves.map((move, index) => {
