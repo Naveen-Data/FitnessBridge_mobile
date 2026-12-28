@@ -5,7 +5,7 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { routeNote, typedStart, workoutStats } from "./stats";
+import { canMerge, routeNote, typedStart, workoutStats } from "./stats";
 import { effort } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import type { WorkoutStatus } from "../health";
@@ -586,9 +586,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   const sameDay = data.workouts.filter((workout) => workout.date === date);
   const lastPage = Math.max(0, Math.ceil(sameDay.length / 10) - 1);
   const historyPage = historyPageState.date === date ? Math.min(historyPageState.page, lastPage) : 0;
-  const selectedActivityType = sameDay.find((workout) =>
-    typeof workout.id === "number" && selectedWorkoutIds.includes(workout.id)
-  )?.activityType;
+  const stored = sameDay.filter((workout) => workout.editable && typeof workout.id === "number");
+  const selected = stored.filter((workout) => selectedWorkoutIds.includes(workout.id as number));
+  // Offered only for records that can be copies of the same session as another one.
+  const canSelect = (workout: typeof sameDay[number]) =>
+    (selected.length ? selected : stored).some((other) => other.id !== workout.id && canMerge(workout, other));
   const sessionNumber = data.workouts.filter((workout) => workout.date === date && (workout.activityType || "strength") === activityType).length + 1;
   const defaultSessionName = activityTitles[activityType] + " #" + sessionNumber;
   const sessionName = customSessionName.trim() || defaultSessionName;
@@ -926,14 +928,14 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
         {running ? <Label muted>End the workout to save it.</Label> : <Button title={editingWorkoutId === null ? "Save workout" : "Save changes"} action={saveSession} />}
       </Card>
       <Card title="Session history">
-        {sameDay.filter((workout) => workout.editable && typeof workout.id === "number").length > 1 && <View style={{ gap: 8 }}>
+        {stored.some(canSelect) || mergeSelectionOpen ? <View style={{ gap: 8 }}>
           <Button title={mergeSelectionOpen ? "Cancel merge selection" : "Merge sessions"} secondary action={() => {
             setMergeSelectionOpen(!mergeSelectionOpen);
             setSelectedWorkoutState({ date, ids: [] });
           }} />
-          {mergeSelectionOpen && <Label muted>Select sessions from this date with the same activity type. Their exercise details will be combined.</Label>}
+          {mergeSelectionOpen && <Label muted>Select records of the same session. Only those whose times overlap can be merged.</Label>}
           {selectedWorkoutIds.length > 1 && <Button title={`Merge ${selectedWorkoutIds.length} sessions`} action={mergeSelectedWorkouts} />}
-        </View>}
+        </View> : null}
         {!sameDay.length && <Label muted>No sessions logged for this date.</Label>}
         {sameDay.slice(historyPage * 10, historyPage * 10 + 10).map((workout, index) => {
           const workoutId = typeof workout.id === "number" ? workout.id : null;
@@ -949,7 +951,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           </View>)}
           {!!workout.activityData && Object.entries(workout.activityData).filter(([, value]) => value != null && value !== "").map(([key, value]) => <Label key={key} muted>{key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase())}: {String(value)}</Label>)}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
-            {mergeSelectionOpen && (!selectedActivityType || selectedActivityType === workout.activityType || selectedActivityType === "custom" || workout.activityType === "custom") && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary action={() => selectWorkout(workoutId)} />}
+            {mergeSelectionOpen && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary action={() => selectWorkout(workoutId)} />}
             <Button title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />
             <Button title="Delete" secondary action={() => setDeleteConfirmId(deleteConfirmId === workoutId ? null : workoutId)} />
           </View>}
