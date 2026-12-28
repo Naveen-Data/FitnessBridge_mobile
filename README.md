@@ -111,7 +111,9 @@ The checks run natively, so they continue with the screen locked.
 
 **Siri:** after an activity has been started once from the app, say "Hey Siri, start running workout in FitnessBridge" (also strength, cycling, swimming, boxing, HYROX or MMA). Siri uses that activity's last limits, or asks you to set them up.
 
-**Route:** with **Route (GPS): on** (the default for running and cycling) the iPhone records the track, distance and pace, so carry the phone. In session history, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
+**Route:** with **Route (GPS): on** (the default for running and cycling) the iPhone records the track, distance, pace, speed and elevation gain, so carry the phone. Ending a workout fills these in, along with duration and average and maximum heart rate. In session history, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
+
+**Training extras:** spoken distance and time each kilometre; auto-pause (standing still is not counted); splits with pace, heart rate and climb; runs matched by route; an effort score from heart-rate zones (set your max HR); weekly targets, streak, calendar, personal records and a route heatmap under **Progress**.
 
 ## Sync Apple Health and Helio Strap
 

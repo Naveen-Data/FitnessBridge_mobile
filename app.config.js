@@ -17,6 +17,7 @@ module.exports = ({ config }) => ({
       NSLocalNetworkUsageDescription: 'Connect to your FitnessBridge server on your local network.',
       NSLocationWhenInUseUsageDescription: 'Record the route of your outdoor workouts.',
       NSLocationAlwaysAndWhenInUseUsageDescription: 'Record your route when a workout is started by Siri with the screen locked.',
+      NSMotionUsageDescription: 'Measure elevation gain during outdoor workouts.',
       NSBluetoothAlwaysUsageDescription: 'Connect to your Helio Strap to receive live heart-rate measurements.',
       NSBluetoothPeripheralUsageDescription: 'Connect to your Helio Strap to receive live heart-rate measurements.',
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true },

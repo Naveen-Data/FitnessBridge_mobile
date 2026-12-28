@@ -5,6 +5,9 @@ import { Button, Card, Field, fmt, grid, Label, row, Theme } from "./ui";
 import { DatePicker, History, Progress } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
+import { workoutStats } from "./stats";
+import { effort } from "./metrics";
+import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -673,23 +676,12 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!last) return;
     const duration = Math.round((Date.now() / 1000 - last.startedAt) / 6) / 10;
     setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration, route: last.route });
-    const km = (last.distance || 0) / 1000;
-    if (km >= 0.05) {
-      const pace = Math.round((duration * 60) / km);
-      const found: Record<string, string> = {
-        distanceKm: km.toFixed(2),
-        averagePace: Math.floor(pace / 60) + ":" + String(pace % 60).padStart(2, "0"),
-        averageSpeedKph: ((km * 60) / duration).toFixed(1),
-      };
-      setActivityData((current) => ({ ...Object.fromEntries(Object.entries(found).filter(([key]) => activityFields[activityType]?.some((field) => field.key === key))), ...current }));
-    }
-    setMoves((current) => current.map((move) => ({
-      ...move,
-      sets: move.sets.map(({ period, ...set }) => period === undefined ? set : { ...set, restSeconds: last.periods[period]?.rest }),
-    })));
-    if (activityFields[activityType]?.some((field) => field.key === "durationMin")) {
-      setActivityData((current) => ({ ...current, durationMin: current.durationMin || String(Math.round(duration)) }));
-    }
+    // Measured values fill whatever was not typed in.
+    void savedTargets().then((targets) => {
+      const score = effort(last.heartBuckets || {}, Number(targets.maxHr) || 190);
+      if (score) setActivityData((current) => ({ ...current, effort: current.effort || String(score) }));
+    });
+    setActivityData((current) => ({ ...workoutStats(last, duration), ...Object.fromEntries(Object.entries(current).filter(([, value]) => value.trim())) }));
   }
   /** "Set done" also starts the break, so one tap covers both. */
   async function setDone(index: number, setIndex: number) {
@@ -708,11 +700,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!draftSourceId.current) {
       draftSourceId.current = createWorkoutSourceId();
     }
-    const fields = activityFields[activityType] || [];
-    const metrics = Object.fromEntries(fields.flatMap((field) => {
-      const value = activityData[field.key]?.trim();
-      return value ? [[field.key, field.number ? numeric(value) : value]] : [];
-    }));
+    // Measured values are kept even where the activity has no box for them.
+    const numbers = new Set((activityFields[activityType] || []).filter((field) => field.number).map((field) => field.key));
+    ["durationMin", "distanceKm", "averageSpeedKph", "maxSpeedKph", "elevationM", "averageHeartRate", "maxHeartRate", "movingMin", "effort"].forEach((key) => numbers.add(key));
+    const metrics = Object.fromEntries(Object.entries(activityData).flatMap(([key, value]) =>
+      value.trim() ? [[key, numbers.has(key) ? numeric(value.trim()) : value.trim()]] : []));
     save(editingWorkoutId === null ? "workouts" : `workouts/${editingWorkoutId}`, () => ({
       date: draftDate || date,
       name: sessionName,
@@ -721,7 +713,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       activityType,
       // Start and length let the server match this to the strap's and Zepp's copy.
       ...(timing?.duration ? { startedAt: timing.startedAt, duration: timing.duration } : {}),
-      ...(data.zepp?.routes && timing?.route?.length ? { route: timing.route } : {}),
+      // A server without split support only takes latitude and longitude.
+      ...(data.zepp?.routes && timing?.route?.length ? { route: data.zepp.splits ? timing.route : timing.route.map((point) => point.slice(0, 2)) } : {}),
+      activityData: metrics,
       ...(activityType === "strength" ? {
         split,
         workoutDay,
@@ -734,7 +728,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             ...(data.zepp ? { workSeconds: set.workSeconds, restSeconds: set.restSeconds } : {}),
           })),
         })),
-      } : { activityData: metrics }),
+      } : {}),
     }), () => {
       setCustomSessionName("");
       setEditingWorkoutId(null);
@@ -921,6 +915,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
           <Label bold size={17}>{workout.name}{workout.duration != null ? " · " + fmt(workout.duration) + " min" : ""}</Label>
           {workout.workoutDay ? <Label muted>{workout.split} · {workout.workoutDay}{workout.muscleGroups?.length ? " · " + workout.muscleGroups.join(", ") : ""}</Label> : null}
           {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
+          <SessionExtras workout={workout} all={data.workouts} />
           {workout.exercises?.map((exercise, exerciseIndex) => <View key={exercise.name + exerciseIndex}>
             <Label>{exercise.name}</Label>
             <Label muted>{exercise.sets.map((set) => set.reps + " × " + set.weight + " kg" + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "") + (set.workSeconds != null ? " · work " + clock(set.workSeconds) + ", rest " + clock(set.restSeconds ?? 0) : "")).join("  /  ")}</Label>
@@ -941,6 +936,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
         {sameDay.length > 10 && <View style={row}><Button title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
       </Card>
     </View>
+    <View style={grid}><ProgressCard workouts={data.workouts} /></View>
     {activityType === "strength" && <View style={grid}><History days={data.days.filter((item) => item.date <= date).slice(-30)} field="volume" title="Volume · 30 days" unit="kg" /></View>}
   </>;
 }

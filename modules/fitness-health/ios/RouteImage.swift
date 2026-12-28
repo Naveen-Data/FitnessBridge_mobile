@@ -1,10 +1,11 @@
 import MapKit
 import UIKit
 
-/// A story-sized picture of the route on Apple Maps with the workout's figures.
+/// A story-sized picture on Apple Maps: one route with its figures, or many as a heatmap.
 enum RouteImage {
-  static func make(points: [[Double]], title: String, stats: String) async throws -> URL {
-    let coordinates = points.filter { $0.count == 2 }.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) }
+  static func make(routes: [[[Double]]], title: String, stats: String) async throws -> URL {
+    let lines = routes.map { $0.filter { $0.count >= 2 }.map { CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) } }.filter { $0.count > 1 }
+    let coordinates = lines.flatMap { $0 }
     guard coordinates.count > 1 else { throw SyncError("This workout has no route to draw.") }
     var rect = coordinates.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1), size: MKMapSize(width: 0, height: 0))) }
     // A stadium lap is tiny: keep some surroundings, and room for the text below.
@@ -22,18 +23,23 @@ enum RouteImage {
     format.scale = 2
     let image = UIGraphicsImageRenderer(size: options.size, format: format).image { _ in
       snapshot.image.draw(at: .zero)
-      let line = UIBezierPath()
-      line.move(to: snapshot.point(for: coordinates[0]))
-      coordinates.dropFirst().forEach { line.addLine(to: snapshot.point(for: $0)) }
-      line.lineWidth = 6
-      line.lineJoinStyle = .round
-      line.lineCapStyle = .round
-      UIColor.systemOrange.setStroke()
-      line.stroke()
-      for (point, color) in [(coordinates[0], UIColor.systemGreen), (coordinates[coordinates.count - 1], UIColor.systemRed)] {
-        let at = snapshot.point(for: point)
-        color.setFill()
-        UIBezierPath(ovalIn: CGRect(x: at.x - 7, y: at.y - 7, width: 14, height: 14)).fill()
+      for points in lines {
+        let line = UIBezierPath()
+        line.move(to: snapshot.point(for: points[0]))
+        points.dropFirst().forEach { line.addLine(to: snapshot.point(for: $0)) }
+        line.lineWidth = 6
+        line.lineJoinStyle = .round
+        line.lineCapStyle = .round
+        // Overlapping routes add up to a darker trace.
+        UIColor.systemOrange.withAlphaComponent(lines.count > 1 ? 0.45 : 1).setStroke()
+        line.stroke()
+      }
+      if lines.count == 1 {
+        for (point, color) in [(coordinates[0], UIColor.systemGreen), (coordinates[coordinates.count - 1], UIColor.systemRed)] {
+          let at = snapshot.point(for: point)
+          color.setFill()
+          UIBezierPath(ovalIn: CGRect(x: at.x - 7, y: at.y - 7, width: 14, height: 14)).fill()
+        }
       }
       UIColor.black.withAlphaComponent(0.72).setFill()
       UIBezierPath(roundedRect: CGRect(x: 24, y: 760, width: 492, height: 150), cornerRadius: 20).fill()

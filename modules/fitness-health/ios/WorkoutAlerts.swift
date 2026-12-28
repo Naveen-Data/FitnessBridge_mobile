@@ -24,6 +24,9 @@ final class WorkoutAlerts: NSObject, UNUserNotificationCenterDelegate, AVSpeechS
     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "workout", content: content, trigger: nil))
   }
 
+  /// A spoken progress cue; silent without headphones.
+  func announce(_ text: String) { _ = speak(text) }
+
   /// Speaks only into headphones such as AirPods, lowering music and pausing podcasts meanwhile.
   private func speak(_ text: String) -> Bool {
     let session = AVAudioSession.sharedInstance()

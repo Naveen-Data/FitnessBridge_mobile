@@ -24,7 +24,7 @@ export function RouteMap({ workout }: { workout: Workout }) {
   async function show() {
     setMessage("Drawing the map…");
     try {
-      setUri(await routeImage(workout.route as number[][], workout.name, stats(workout)));
+      setUri(await routeImage([workout.route as number[][]], workout.name, stats(workout)));
       setMessage("");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Could not draw the map.");
