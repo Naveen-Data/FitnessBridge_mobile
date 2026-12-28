@@ -219,6 +219,7 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
   const stress = stressDays.find((item) => item.date === date);
   const stressAvg = stressDays.length ? stressDays.reduce((sum, item) => sum + (item.avg_stress || 0), 0) / stressDays.length : null;
   const loads = data.zeppCharts.filter((item) => item.kind === "zepp_training_load" && item.date >= startKey && item.date <= date);
+  const week = [...loads].reverse().find((item) => item.weekly_load != null);
   const stressColors = (value: number) => value <= 25 ? "#67d6a0" : value <= 50 ? "#65a9ee" : value <= 75 ? "#f1b456" : "#ef6e72";
   const metric = (field: "atl" | "ctl" | "tsb", color: string) => {
     const values = loads.map((item) => item[field]).filter((value): value is number => value != null);
@@ -243,7 +244,7 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
       </> : <Label muted>No Zepp stress readings for this date range. Sync or backfill the range.</Label>}
     </Card>
     <Card title={`Training load · ${span} day${span === 1 ? "" : "s"}`}>
-      {loads.length ? <View style={{ ...row, alignItems: "flex-start" }}>{metric("atl", "#ef777c")}{metric("ctl", "#64b9e8")}{metric("tsb", "#9b85e9")}</View> : <Label muted>No Zepp training-load data. Run the chart backfill for this date range.</Label>}
+      {loads.length ? <>{week?.weekly_load != null && <Label>7-day load {fmt(week.weekly_load)} · optimal {fmt(week.optimal_min)}–{fmt(week.optimal_max)}</Label>}<View style={{ ...row, alignItems: "flex-start" }}>{metric("atl", "#ef777c")}{metric("ctl", "#64b9e8")}{metric("tsb", "#9b85e9")}</View></> : <Label muted>No Zepp training-load data. Run the chart backfill for this date range.</Label>}
     </Card>
   </>;
 }
@@ -450,7 +451,7 @@ export function Today({
     ["Active energy", fmt(day?.activeCalories), "kcal"],
     ["Sleep", duration(day?.sleep), ""],
     ["Resting HR", fmt(day?.restingHeartRate), "bpm"],
-    ["HRV · SDNN", fmt(day?.hrv), "ms"],
+    ["HRV", fmt(day?.hrv), "ms"],
     ["Latest HR", fmt(day?.heartRate), "bpm"],
     ["Oxygen", fmt(day?.oxygen), "%"],
     ["Body weight", fmt(weight), "kg"],

@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { enableBackground, listenBluetooth, requestReadAccess, restoreBluetooth, scanBluetooth, stopBluetooth } from "./health";
+import { listenBluetooth, onHealthSynced, requestReadAccess, restoreBluetooth, scanBluetooth, stopBluetooth, syncHealth } from "./health";
 import {
   load,
   Day,
@@ -22,7 +22,7 @@ import {
   Server,
   Snapshot,
   storage,
-  sync,
+  configureSync,
   syncZeppRecovery,
   searchNutritionFoods,
   uploadBluetooth,
@@ -97,7 +97,10 @@ function Fitness() {
     [],
   );
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const pending = useRef(false);
+  const loadSeq = useRef(0);
+  const [syncing, setSyncing] = useState(false),
+    syncLock = useRef(false),
+    syncAgain = useRef(false);
   const background = useRef(false);
   const bluetoothBuffer = useRef<BluetoothReading[]>([]);
   const bluetoothStop = useRef<(() => void) | undefined>(undefined);
@@ -192,49 +195,77 @@ function Fitness() {
       lock.current = false;
       setBusy(false);
       if (!quiet) scroll.current?.scrollTo({ y: 0, animated: true });
-      if (pending.current) {
-        pending.current = false;
-        backgroundSync();
-      }
     }
   }
   function refresh() {
     const s = config.current;
-    if (s) void run(async () => setData(await load(s)), true);
+    if (s) void run(async () => reload(s), true);
   }
-  function syncNow(quiet = false) {
-    const s = config.current;
-    if (!s) return;
-    void run(async () => {
-      setLast(await sync(s));
-      const zepp = await syncZeppRecovery(s).catch(() => null);
-      setData(await load(s));
-      await flushBluetooth();
-      setNote(zepp ? "Sync complete. Zepp synced " + zepp.heartRateSamples + " heart-rate readings and " + zepp.sleepStages + " sleep stages." : "Apple Health synced. Zepp was unavailable. Retry Sync to update recovery.");
-    }, quiet);
+  async function reload(s: Server) {
+    const seq = ++loadSeq.current;
+    const snapshot = await load(s);
+    if (seq === loadSeq.current && config.current === s) setData(snapshot);
+  }
+  async function syncNow() {
+    if (syncLock.current) {
+      syncAgain.current = true;
+      return;
+    }
+    syncLock.current = true;
+    setSyncing(true);
+    do {
+      syncAgain.current = false;
+      const s = config.current;
+      if (!s) break;
+      setError("");
+      setNote("");
+      try {
+        const time = await syncHealth();
+        if (config.current !== s) continue;
+        setLast(time);
+        const zepp = await syncZeppRecovery(s).catch(() => null);
+        if (config.current !== s) continue;
+        await reload(s);
+        if (config.current !== s) continue;
+        await flushBluetooth();
+        if (config.current === s)
+          setNote(zepp ? "Sync complete. Zepp synced " + zepp.heartRateSamples + " heart-rate readings and " + zepp.sleepStages + " sleep stages." : "Apple Health synced. Zepp was unavailable. Retry Sync to update recovery.");
+      } catch (e) {
+        if (config.current === s) setError(e instanceof Error ? e.message : "Could not sync.");
+      }
+    } while (syncAgain.current);
+    syncLock.current = false;
+    setSyncing(false);
   }
   function backgroundSync() {
-    if (!background.current) return;
-    if (lock.current) pending.current = true;
-    else syncNow(true);
+    const s = config.current;
+    if (background.current && s) void reload(s).catch(() => undefined);
   }
-  async function startObserver() {
-    await enableBackground(backgroundSync);
-    background.current = true;
-  }
+  const configureNative = (s: Server, enabled: boolean) =>
+    configureSync(s, enabled).then(
+      (last) => ({ last }),
+      (e) => {
+        setError(e instanceof Error ? e.message : "Could not set up Health sync.");
+        return null;
+      },
+    );
+  useEffect(() => onHealthSynced(backgroundSync), []);
   async function connect(s: Server, saved = false) {
+    let nativeLast: string | null = null;
     if (saved) {
       config.current = s;
       setUrl(s.url);
       setToken(s.token);
       setEditingServer(false);
+      const enabled = ios && (await storage.get("background")) === s.url;
+      const native = await configureNative(s, enabled);
+      background.current = !!native && enabled;
+      nativeLast = native?.last ?? null;
     }
     const snapshot = await load(s);
     const stamp = JSON.parse((await storage.get("lastSync")) || "null");
     if (!saved) {
       await storage.set("server", JSON.stringify(s));
-      await storage.set("background", "");
-      background.current = false;
       setMessages([]);
       setQuestion("");
       setUrl(s.url);
@@ -242,12 +273,20 @@ function Fitness() {
       setEditingServer(false);
       navigate("Today");
       setNote("Server connected.");
+      config.current = s;
+      const native = await configureNative(s, false);
+      if (!native) {
+        config.current = undefined;
+        setData(undefined);
+        setEditingServer(true);
+        return;
+      }
+      background.current = false;
+      await storage.set("background", "");
+      nativeLast = native.last;
     }
-    config.current = s;
-    setLast(stamp?.url === s.url ? stamp.time : "");
+    setLast(nativeLast || (stamp?.url === s.url ? stamp.time : ""));
     setData(snapshot);
-    if (saved && ios && (await storage.get("background")) === s.url)
-      await startObserver();
   }
   useEffect(() => {
     if (!ios) return;
@@ -313,7 +352,10 @@ function Fitness() {
     }
     checkDay();
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") checkDay(true);
+      if (state === "active") {
+        checkDay(true);
+        if (background.current) void syncNow();
+      }
     });
     return () => { clearTimeout(timer); listener.remove(); };
   }, []);
@@ -381,7 +423,7 @@ function Fitness() {
       if (create) pendingCreates.current.set(key, requestId);
       await request(s, path, create ? { ...payload as object, requestId } : payload, verb);
       try {
-        setData(await load(s));
+        await reload(s);
       } catch {
         if (!create) clear?.();
         throw new Error(create ? "Saved, but refresh failed. Retry the same entry to refresh safely." : "Changes saved. Refresh to update this screen.");
@@ -521,7 +563,7 @@ function Fitness() {
                     {tab === "Coach" ? "AI Coach" : tab === "Today" && selectedDate !== localDate() ? "Daily overview" : tab}
                   </Label>
                 </View>
-                {busy && <ActivityIndicator color={c.accent} />}
+                {(busy || syncing) && <ActivityIndicator color={c.accent} />}
                 {current && (
                   <Pressable
                     accessibilityLabel="Refresh data"
@@ -630,8 +672,8 @@ function Fitness() {
                           {linked ? (
                             <>
                               <Button
-                                title="Sync now"
-                                action={() => syncNow()}
+                                title={syncing ? "Syncing…" : "Sync now"}
+                                action={() => void syncNow()}
                               />
                               {ios && <Card title="Live Bluetooth heart rate">
                                 <Label>{bluetoothDevice || "Helio Strap"} · {bluetoothMessage}</Label>
@@ -662,16 +704,10 @@ function Fitness() {
                                 }
                                 action={() =>
                                   void run(async () => {
-                                    if (background.current) {
-                                      background.current = false;
-                                      await storage.set("background", "");
-                                    } else {
-                                      await startObserver();
-                                      await storage.set(
-                                        "background",
-                                        current.url,
-                                      );
-                                    }
+                                    const native = await configureNative(current, !background.current);
+                                    if (!native) return;
+                                    background.current = !background.current;
+                                    await storage.set("background", background.current ? current.url : "");
                                     setNote(
                                       background.current
                                         ? "Automatic sync enabled."

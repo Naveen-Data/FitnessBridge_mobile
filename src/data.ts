@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import * as Store from "expo-secure-store";
-import { metrics, readPage } from "../health";
+import { configureHealth, metrics } from "../health";
 
 export type Server = { url: string; token: string };
 export type Macros = {
@@ -87,7 +87,7 @@ export type Snapshot = {
   zeppCharts: ZeppChart[];
   physiology: PhysiologyPoint[];
 };
-export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; trimp?: number };
+export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
 
 export const storage = {
@@ -216,40 +216,15 @@ export async function load(config: Server): Promise<Snapshot> {
   return { days, meals, workouts, goals, zeppCharts, physiology, physiologyFrom: fromDate, physiologyTo: toDate };
 }
 
-export async function sync(config: Server) {
+export async function configureSync(config: Server, enabled: boolean) {
+  const anchors: Record<string, string> = {};
   for (const metric of metrics) {
-    const key = "anchor." + metric;
-    const saved = JSON.parse((await storage.get(key)) || "null");
-    let anchor: string | null = saved?.url === config.url ? saved.anchor : null;
-    while (true) {
-      const page = await readPage(metric, anchor, 300);
-      const { samples, deletedIds, nextAnchor, hasMore } = page;
-      if (samples.length || deletedIds.length) {
-        const receipt = await request<{ upserted: number; deleted: number }>(
-          config,
-          "sync",
-          { metric, samples, deletedIds, timeZone: zone() },
-        );
-        if (
-          !Number.isInteger(receipt.upserted) ||
-          !Number.isInteger(receipt.deleted)
-        ) {
-          throw new Error("Missing sync receipt. Retry sync.");
-        }
-      }
-      if (!nextAnchor || (hasMore && nextAnchor === anchor))
-        throw new Error("Health sync stalled. Retry sync.");
-      await storage.set(
-        key,
-        JSON.stringify({ url: config.url, anchor: nextAnchor }),
-      );
-      anchor = nextAnchor;
-      if (!hasMore) break;
-    }
+    const saved = JSON.parse((await storage.get("anchor." + metric)) || "null");
+    if (saved?.url === config.url) anchors[metric] = saved.anchor;
   }
-  const time = new Date().toISOString();
-  await storage.set("lastSync", JSON.stringify({ url: config.url, time }));
-  return time;
+  const last = await configureHealth(config.url, config.token, enabled, anchors);
+  for (const metric of Object.keys(anchors)) await storage.set("anchor." + metric, "");
+  return last;
 }
 
 export async function syncZeppRecovery(config: Server) {

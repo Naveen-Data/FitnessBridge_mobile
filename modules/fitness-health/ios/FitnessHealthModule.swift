@@ -2,67 +2,8 @@ import ExpoModulesCore
 import HealthKit
 import CoreBluetooth
 
-private enum Metric: String, CaseIterable {
-  case steps, activeCalories, heartRate, restingHeartRate, hrv, sleep, oxygen, weight, workout
-
-  var type: HKSampleType {
-    switch self {
-    case .steps: return HKQuantityType(.stepCount)
-    case .activeCalories: return HKQuantityType(.activeEnergyBurned)
-    case .heartRate: return HKQuantityType(.heartRate)
-    case .restingHeartRate: return HKQuantityType(.restingHeartRate)
-    case .hrv: return HKQuantityType(.heartRateVariabilitySDNN)
-    case .oxygen: return HKQuantityType(.oxygenSaturation)
-    case .weight: return HKQuantityType(.bodyMass)
-    case .sleep: return HKCategoryType(.sleepAnalysis)
-    case .workout: return HKObjectType.workoutType()
-    }
-  }
-
-  var units: (HKUnit, String) {
-    switch self {
-    case .steps: return (.count(), "count")
-    case .activeCalories: return (.kilocalorie(), "kcal")
-    case .heartRate, .restingHeartRate: return (.count().unitDivided(by: .minute()), "bpm")
-    case .hrv: return (.secondUnit(with: .milli), "ms")
-    case .oxygen: return (.percent(), "%")
-    case .weight: return (.gramUnit(with: .kilo), "kg")
-    default: return (.minute(), "min")
-    }
-  }
-
-  func encode(_ sample: HKSample) -> [String: Any]? {
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    var row: [String: Any] = [
-      "uuid": sample.uuid.uuidString, "metric": rawValue,
-      "start": iso.string(from: sample.startDate), "end": iso.string(from: sample.endDate),
-      "source": sample.sourceRevision.source.bundleIdentifier, "unit": units.1
-    ]
-    if let q = sample as? HKQuantitySample {
-      row["value"] = q.quantity.doubleValue(for: units.0) * (self == .oxygen ? 100 : 1)
-    } else if let sleep = sample as? HKCategorySample {
-      let stages = [0:"inBed", 1:"asleep", 2:"awake", 3:"core", 4:"deep", 5:"rem"]
-      guard let stage = stages[sleep.value] else { return nil }
-      row["stage"] = stage
-      row["value"] = sleep.endDate.timeIntervalSince(sleep.startDate) / 60
-    } else if let workout = sample as? HKWorkout {
-      row["value"] = workout.duration / 60
-      switch workout.workoutActivityType {
-      case .running: row["workout"] = "Running"
-      case .walking: row["workout"] = "Walking"
-      case .cycling: row["workout"] = "Cycling"
-      case .traditionalStrengthTraining, .functionalStrengthTraining: row["workout"] = "Strength training"
-      default: row["workout"] = "Workout #\(workout.workoutActivityType.rawValue)"
-      }
-    }
-    return row
-  }
-}
-
 public final class FitnessHealthModule: Module {
   private let store = HKHealthStore()
-  private var observers: [HKObserverQuery] = []
   private var bluetooth: HelioBluetooth?
 
   public func definition() -> ModuleDefinition {
@@ -103,65 +44,25 @@ public final class FitnessHealthModule: Module {
       }
     }
 
-    AsyncFunction("readPage") { (name: String, encoded: String?, limit: Int, promise: Promise) in
-      guard let metric = Metric(rawValue: name), (1...500).contains(limit) else {
-        promise.reject("INPUT", "Invalid Health query.")
-        return
-      }
-      var anchor: HKQueryAnchor?
-      if let encoded {
-        guard let data = Data(base64Encoded: encoded),
-          let decoded = try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
-        else {
-          promise.reject("ANCHOR", "Invalid sync position. Reset sync.")
-          return
-        }
-        anchor = decoded
-      }
-      let query = HKAnchoredObjectQuery(type: metric.type, predicate: nil, anchor: anchor, limit: limit) {
-        _, samples, deletes, next, error in
-        guard error == nil, let next,
-          let data = try? NSKeyedArchiver.archivedData(withRootObject: next, requiringSecureCoding: true)
-        else {
-          promise.reject("READ", "Could not read \(name). Unlock iPhone and check Health access.")
-          return
-        }
-        let added = samples ?? []
-        let removed = deletes ?? []
-        promise.resolve([
-          "samples": added.compactMap(metric.encode),
-          "deletedIds": removed.map { $0.uuid.uuidString },
-          "nextAnchor": data.base64EncodedString(),
-          "hasMore": added.count + removed.count >= limit
-        ] as [String: Any])
-      }
-      self.store.execute(query)
-    }
-
-    AsyncFunction("enableBackground") { () async throws in
-      guard self.observers.isEmpty else { return }
-      for metric in Metric.allCases {
-        let query = HKObserverQuery(sampleType: metric.type, predicate: nil) { [weak self] _, done, error in
-          if error == nil { self?.sendEvent("changed", [:]) }
-          done()
-        }
-        self.store.execute(query)
-        self.observers.append(query)
-        do {
-          try await self.store.enableBackgroundDelivery(for: metric.type, frequency: .hourly)
-        } catch {
-          self.stopObservers()
-          throw error
-        }
+    OnCreate { [weak self] in
+      Task { @MainActor in
+        FitnessSync.shared.onChange = { self?.sendEvent("changed", [:]) }
       }
     }
 
-    OnDestroy { self.stopObservers() }
-  }
+    AsyncFunction("configureSync") { (url: String, token: String, enabled: Bool, anchors: [String: String], promise: Promise) in
+      Task { @MainActor in
+        do { promise.resolve(try await FitnessSync.shared.configure(url: url, token: token, enabled: enabled, anchors: anchors)) }
+        catch { promise.reject("SYNC", syncMessage(error)) }
+      }
+    }
 
-  private func stopObservers() {
-    observers.forEach { store.stop($0) }
-    observers.removeAll()
+    AsyncFunction("syncNow") { (promise: Promise) in
+      Task { @MainActor in
+        do { promise.resolve(try await FitnessSync.shared.syncAll()) }
+        catch { promise.reject("SYNC", syncMessage(error)) }
+      }
+    }
   }
 }
 

@@ -1,1 +1,1 @@
-{"platforms":["apple"],"apple":{"modules":["FitnessHealthModule"]}}
+{"platforms":["apple"],"apple":{"modules":["FitnessHealthModule"],"appDelegateSubscribers":["FitnessHealthAppDelegateSubscriber"]}}
