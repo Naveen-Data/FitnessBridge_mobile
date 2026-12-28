@@ -1,0 +1,63 @@
+import type { NutritionFood, Snapshot } from "./data";
+
+export type Meal = Snapshot["meals"][number];
+export type MealType = "breakfast" | "lunch" | "snack" | "dinner";
+export const mealTypes: MealType[] = ["breakfast", "lunch", "snack", "dinner"];
+export type PlateItem = { food: NutritionFood; grams: string; preparation: string; servingG?: number; servingName?: string };
+
+export const mealTypeAt = (hour: number): MealType =>
+  hour >= 4 && hour < 11 ? "breakfast" : hour >= 11 && hour < 16 ? "lunch" : hour >= 19 || hour < 4 ? "dinner" : "snack";
+
+/** 100 g is the basis every food is listed in, not a portion anyone chose. */
+export const portionOf = (food: NutritionFood) =>
+  food.servingG && food.servingG !== 100 ? { servingG: food.servingG, servingName: "serving" } : {};
+
+export function toItem(ingredient: NonNullable<Meal["ingredients"]>[number]): PlateItem {
+  const sourceId = ingredient.sourceId || ingredient.name.toLowerCase();
+  return {
+    food: {
+      id: sourceId, provider: ingredient.source || "custom", sourceId, name: ingredient.name, brand: null, basis: "per_100g",
+      servingG: ingredient.servingG ?? null,
+      nutrients: ingredient.nutrientsPer100g || { caloriesKcal: null, proteinG: null, carbsG: null, fatG: null, fiberG: null, micronutrients: {} },
+    },
+    grams: String(ingredient.quantity),
+    preparation: ingredient.preparation,
+    ...(ingredient.servingG ? { servingG: ingredient.servingG, servingName: ingredient.servingName || "serving" } : {}),
+  };
+}
+
+/** Foods logged before, most used first, each with the amount and portion last used. */
+export function recentFoods(meals: Meal[], limit = 8): PlateItem[] {
+  const seen = new Map<string, { item: PlateItem; count: number; last: string }>();
+  for (const meal of [...meals].sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)) {
+    for (const ingredient of meal.ingredients || []) {
+      if (!ingredient.nutrientsPer100g) continue;
+      const item = toItem(ingredient);
+      const key = item.food.provider + ":" + item.food.sourceId;
+      seen.set(key, { item, count: (seen.get(key)?.count || 0) + 1, last: meal.date });
+    }
+  }
+  return [...seen.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last)).slice(0, limit).map((entry) => entry.item);
+}
+
+/** The latest earlier meal of this type, to log again. */
+export const lastMeal = (meals: Meal[], type: MealType) =>
+  meals.filter((meal) => (meal.mealType || "snack") === type && meal.ingredients?.length)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+
+export const kcalOf = (item: PlateItem) => {
+  const per100 = item.food.nutrients.caloriesKcal, grams = Number(item.grams);
+  return per100 == null || !Number.isFinite(grams) ? null : (per100 * grams) / 100;
+};
+
+/** One step of the +/- buttons: half a portion, or 10 g. */
+export function step(item: PlateItem, direction: 1 | -1) {
+  const size = item.servingG ? item.servingG / 2 : 10;
+  return String(Math.round(Math.max(size, (Number(item.grams) || 0) + direction * size) * 10) / 10);
+}
+
+export const microLabel = (key: string, value: string) => {
+  const [, name, unit] = key.match(/^(.*?)(Mg|Mcg|G)?$/) || [];
+  const words = (name || key).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words[0].toUpperCase() + words.slice(1) + " " + value + (unit ? " " + (unit === "Mcg" ? "µg" : unit.toLowerCase()) : "");
+};
