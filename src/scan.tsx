@@ -1,6 +1,6 @@
 import { BarcodeType, Camera, CameraView, useCameraPermissions } from "expo-camera";
 import React, { useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
+import { Image, KeyboardAvoidingView, Linking, Modal, Platform, View } from "react-native";
 import { productCode } from "./foods";
 import { Button, Field, Label, Link, row, Theme } from "./ui";
 
@@ -39,20 +39,35 @@ export async function systemScan(onCode: (code: string) => void, onUnusable: () 
   }
 }
 
+/** The photos of a packet, each with its number and, while they can still change, a Remove link. */
+export function Photos({ photos, remove }: { photos: string[]; remove?: (index: number) => void }) {
+  if (!photos.length) return null;
+  return (
+    <View style={{ ...row, alignItems: "flex-start" }}>
+      {photos.map((uri, index) => <View key={index} style={{ gap: 4, alignItems: "center" }}>
+        <Image source={{ uri }} accessibilityLabel={`Photo ${index + 1}`} style={{ width: 72, height: 96, borderRadius: 10 }} />
+        {remove ? <Link title={`Remove ${index + 1}`} action={() => remove(index)} /> : <Label muted size={12}>Photo {index + 1}</Label>}
+      </View>)}
+    </View>
+  );
+}
+
 type Props = {
   /** "code" reads a barcode; "label" takes photos of the packet. */
   mode: "code" | "label";
   onCode: (code: string) => void;
   onPhotos: (photos: string[]) => void;
+  /** Photos already taken of this packet. */
+  taken: string[];
   close: () => void;
 };
 
-export function Scanner({ mode, onCode, onPhotos, close }: Props) {
+export function Scanner({ mode, onCode, onPhotos, taken, close }: Props) {
   const c = React.useContext(Theme);
   const [permission, ask] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
   const done = useRef(false);
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState(taken);
   const [taking, setTaking] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -89,7 +104,7 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
         </View>
         <Label muted>{mode === "code" ? "Point the camera at the barcode."
           : !photos.length ? "Fill the frame with the nutrition table, flat and in good light."
-          : photos.length === 1 ? "Got the table. Add the front of the packet for its name, or read it now." : `${photos.length} photos taken.`}</Label>
+          : photos.length === 1 ? "Got the table. Add the front for its name and the side with the barcode, or read it now." : `${photos.length} of 3 photos taken. All of them are read together.`}</Label>
         {permission?.granted
           ? <CameraView ref={camera} style={{ flex: 1, borderRadius: 18, overflow: "hidden" }} facing="back"
               pictureSize={Platform.OS === "ios" && mode === "label" ? "1920x1080" : undefined}
@@ -106,8 +121,9 @@ export function Scanner({ mode, onCode, onPhotos, close }: Props) {
               <Button secondary title="Find" action={() => found(typed.trim())} />
             </View>
           : <>
+              <Photos photos={photos} remove={(index) => setPhotos(photos.filter((_, i) => i !== index))} />
               {permission?.granted && photos.length < 3 && <Button secondary={!!photos.length} title={taking ? "Taking…" : photos.length ? "Take another photo" : "Take photo"} action={() => void take()} />}
-              {!!photos.length && <Button title="Read the label" action={() => onPhotos(photos)} />}
+              {!!photos.length && <Button title={photos.length === 1 ? "Read this photo" : `Read all ${photos.length} photos`} action={() => onPhotos(photos)} />}
             </>}
       </KeyboardAvoidingView>
     </Modal>

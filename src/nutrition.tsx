@@ -4,7 +4,7 @@ import type { NutritionFood, packets, Snapshot } from "./data";
 import { brandText, kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, per100, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
-import { Scanner, systemScan } from "./scan";
+import { Photos, Scanner, systemScan } from "./scan";
 import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void };
@@ -24,11 +24,13 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [editing, setEditing] = useState<{ id: number; date: string } | null>(null);
   const [panel, setPanel] = useState<"quick" | "custom" | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
-  const [camera, setCamera] = useState<"code" | "label" | null>(null);
+  const [camera, setCamera] = useState<"code" | "fill" | "label" | null>(null);
   const [working, setWorking] = useState("");
   // The last packet scanned, so its label can be photographed when nobody knows it or its values are wrong.
   const [packet, setPacket] = useState<{ code: string; sourceId: string; food: NutritionFood | null } | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  /** Photos the form was read from; kept when reading fails so they need not be taken again. */
+  const [shots, setShots] = useState<string[]>([]);
   const [portionFor, setPortionFor] = useState<number | null>(null);
   const [portionName, setPortionName] = useState("");
   const [query, setQuery] = useState("");
@@ -70,9 +72,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const total = items.reduce((sum, item) => sum + (kcalOf(item) ?? 0), 0);
   const defaultName = items.length === 1 ? items[0].food.name : cap(mealType) + " #" + (list.filter((meal) => (meal.mealType || "snack") === mealType).length + 1);
 
+  const clearLabel = () => { setWarnings([]); setShots([]); };
   function reset() {
     setItems([]); setName(""); setNote(""); setDetails(false); setEditing(null);
-    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setPacket(null); setWarnings([]);
+    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setPacket(null); clearLabel();
     setMealType(mealTypeAt(new Date().getHours()));
   }
   function add(item: PlateItem) {
@@ -120,10 +123,12 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     const value = (key: string) => per100(optional(values[key]), size, values.per);
     const profile = { caloriesKcal: value("calories"), proteinG: value("protein"), carbsG: value("carbs"), fatG: value("fat"), fiberG: value("fiber"), micronutrients: {} };
     const title = (values.name || "").trim();
-    const brand = (values.brand || "").trim() || null, sourceId = packet?.sourceId ?? title.toLowerCase();
+    const brand = (values.brand || "").trim() || null, barcode = (values.barcode || "").replace(/\s/g, "");
+    const sourceId = barcode ? "barcode:" + barcode.replace(/^0+/, "") : title.toLowerCase();
     save("nutrition/foods", () => {
       if (!title) throw new Error("Enter the food's name.");
-      return { name: title, nutrientsPer100g: profile, ...(brand ? { brand } : {}), ...(packet ? { barcode: packet.code } : {}), ...(data.zepp?.portions && size ? { servingG: size } : {}) };
+      if (barcode && !/^\d{8,14}$/.test(barcode)) throw new Error("A barcode has 8 to 14 digits.");
+      return { name: title, nutrientsPer100g: profile, ...(brand ? { brand } : {}), ...(barcode ? { barcode } : {}), ...(data.zepp?.portions && size ? { servingG: size } : {}) };
     }, () => {
       // Corrected values replace the ones the scan put on the plate.
       if (packet?.food) unplate(packet.food);
@@ -134,15 +139,17 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setValues({});
       setPanel(null);
       setPacket(null);
-      setWarnings([]);
+      clearLabel();
     });
   }
-  async function scan() {
-    if (!(await systemScan((code) => void findPacket(code), () => fail("That code has no product number in it. Scan the striped barcode, or type the number under it.")))) setCamera("code");
+  const fillBarcode = (barcode: string) => { setCamera(null); setValues((current) => ({ ...current, barcode })); };
+  /** Look a packet up, or only fill in the number of the food being entered. */
+  async function scan(use: "code" | "fill" = "code") {
+    if (!(await systemScan((code) => void (use === "fill" ? fillBarcode(code) : findPacket(code)), () => fail("That code has no product number in it. Scan the striped barcode, or type the number under it.")))) setCamera(use);
   }
   async function findPacket(code: string) {
     setCamera(null);
-    setWarnings([]);
+    clearLabel();
     setWorking("Looking up the barcode…");
     try {
       const { sourceId, food } = await packets.find(code);
@@ -152,7 +159,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
         add(recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId)
           ?? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) });
       } else {
-        setValues({});
+        setValues({ barcode: code });
         setPanel("custom");
       }
     } catch (e) {
@@ -163,13 +170,16 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   }
   async function readPacket(photos: string[]) {
     setCamera(null);
+    setShots(photos);
     setPanel("custom");
     setWorking("Reading the label… this can take half a minute.");
     try {
-      const { warnings: notes, name: title, brand, per, servingG, ...macros } = await packets.read(photos);
+      const { warnings: notes, name: title, brand, per, servingG, barcode, ...macros } = await packets.read(photos);
       const text = (value: number | null) => (value == null ? "" : String(value));
       setValues({
         name: title, brand: brand || "", per, servingG: text(servingG),
+        // The photo's number beats one left in the form, which may be from the packet before.
+        barcode: packet?.code || barcode || values.barcode || "",
         ...Object.fromEntries(macroKeys.map(([key]) => [key, text(macros[key])])),
       });
       setWarnings(["Check these against the packet before saving.", ...notes]);
@@ -269,17 +279,22 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 {recent.length > 3 && link(allRecent ? "Show fewer" : `Show ${recent.length - 3} more`, () => setAllRecent(!allRecent))}
               </View>}
               <View style={wrap}>
-                {link(panel === "custom" ? "Hide new food" : "+ Create a food", () => { setValues({ name: query.trim() }); setPacket(null); setWarnings([]); setPanel(panel === "custom" ? null : "custom"); })}
+                {link(panel === "custom" ? "Hide new food" : "+ Create a food", () => { setValues({ name: query.trim() }); setPacket(null); clearLabel(); setPanel(panel === "custom" ? null : "custom"); })}
                 {!editing && !items.length && link("+ Quick add calories", () => { setValues({}); setPanel("quick"); })}
               </View>
             </>}
 
             {panel === "custom" && !working && <View style={{ gap: 9 }}>
               {packet && !packet.food && !warnings.length && <Label>This packet is new. {data.zepp?.ai ? "Photograph its label, or fill it in" : "Fill it in"} once, and the next scan will find it.</Label>}
-              {data.zepp?.ai && <Button secondary title={warnings.length ? "Photograph the label again" : "Photograph the label"} action={() => setCamera("label")} />}
+              {data.zepp?.ai && <Button secondary title={shots.length ? "Add or change photos" : "Photograph the label"} action={() => setCamera("label")} />}
+              <Photos photos={shots} />
               {warnings.map((text) => <Label key={text} bold size={13}>{text}</Label>)}
               <Field title="Food name" value={values.name || ""} set={(value) => setValues({ ...values, name: value })} placeholder="Homemade paneer" />
               <Field title="Portion size (g)" placeholder="Empty means per 100 g" number value={values.servingG || ""} set={(value) => setValues({ ...values, servingG: value })} />
+              {data.zepp?.barcodes && <View style={{ ...row, alignItems: "flex-end" }}>
+                <Field title="Barcode number" number placeholder="So the next scan finds it" value={values.barcode || ""} set={(value) => setValues({ ...values, barcode: value })} />
+                <Button secondary title="Scan" action={() => void scan("fill")} />
+              </View>}
               {(packet || !!values.brand) && <Field title="Brand" value={values.brand || ""} set={(value) => setValues({ ...values, brand: value })} />}
               {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={(per) => setValues({ ...values, per })} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
               <Label muted size={12}>Enter the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>
@@ -323,7 +338,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             })}
           </Card>
         </View>
-        {camera && <Scanner mode={camera} onCode={(code) => void findPacket(code)} onPhotos={(photos) => void readPacket(photos)} close={() => setCamera(null)} />}
+        {camera && <Scanner mode={camera === "label" ? "label" : "code"} onCode={(code) => camera === "fill" ? fillBarcode(code) : void findPacket(code)} onPhotos={(photos) => void readPacket(photos)} taken={shots} close={() => setCamera(null)} />}
       </> : <Trends data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
     </>
   );
