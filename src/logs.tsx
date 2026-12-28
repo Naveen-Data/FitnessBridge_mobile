@@ -39,6 +39,32 @@ export function Targets({ data, save }: Props) {
     ["build_muscle", "Build muscle"],
     ["gain_weight", "Gain weight"],
   ] as const;
+  // A saved goal is shown, not asked for again.
+  const [editing, setEditing] = useState(false);
+  function edit() {
+    set(Object.fromEntries(Object.entries(data.goals).map(([k, v]) => [k, String(v ?? "")])));
+    setGoalType(data.goals.goalType || "maintain");
+    setSex(data.goals.sex || null);
+    setEditing(true);
+  }
+  const intake = <>
+      {data.goals.currentWeight ? <>
+        <Label bold>{data.goals.calories ? `Each day: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
+        {!!data.goals.calories && <Label muted>{fmt(data.goals.protein)} g protein · {fmt(data.goals.carbs)} g carbs · {fmt(data.goals.fat)} g fat</Label>}
+        <Label muted size={12}>Estimated from your last weight, {fmt(data.goals.currentWeight)} kg, {data.goals.heightCm && data.goals.age && data.goals.sex ? "your height, age, sex" : "a rough figure until height, age and sex are filled in,"} and your recent activity. Update your weight under Nutrition → Trends.</Label>
+      </> : <Label muted>Log your weight once under Nutrition → Trends to get daily targets.</Label>}
+  </>;
+  if (data.goals.goalType && !editing) {
+    const { goalType: saved, targetWeight, heightCm, age, sex: savedSex } = data.goals;
+    return (
+      <Card title="Body & goals">
+        <Label bold>{goalTypes.find(([value]) => value === saved)?.[1]}{targetWeight ? " · goal " + fmt(targetWeight) + " kg" : ""}</Label>
+        <Label muted>{[heightCm && fmt(heightCm) + " cm", age && age + " years", savedSex && (savedSex === "male" ? "Male" : "Female")].filter(Boolean).join(" · ") || "Height, age and sex not filled in"}</Label>
+        {intake}
+        <Button secondary title="Edit" action={edit} />
+      </Card>
+    );
+  }
   return (
     <Card title="Body & goals">
       <Label bold>Goal type</Label>
@@ -54,11 +80,7 @@ export function Targets({ data, save }: Props) {
           {(["male", "female"] as const).map((value) => <Button key={value} title={value === "male" ? "Male" : "Female"} secondary={sex !== value} action={() => setSex(value)} />)}
         </View>
       </>}
-      {data.goals.currentWeight ? <>
-        <Label bold>{data.goals.calories ? `Each day: ${fmt(data.goals.calories)} kcal` : "Save your goal to get daily targets."}</Label>
-        {!!data.goals.calories && <Label muted>{fmt(data.goals.protein)} g protein · {fmt(data.goals.carbs)} g carbs · {fmt(data.goals.fat)} g fat</Label>}
-        <Label muted size={12}>Estimated from your last weight, {fmt(data.goals.currentWeight)} kg, {data.goals.heightCm && data.goals.age && data.goals.sex ? "your height, age, sex" : "a rough figure until height, age and sex are filled in,"} and your recent activity. Update your weight under Nutrition → Trends.</Label>
-      </> : <Label muted>Log your weight once under Nutrition → Trends to get daily targets.</Label>}
+      {intake}
       <Button
         title="Save goals"
         action={() =>
@@ -73,9 +95,10 @@ export function Targets({ data, save }: Props) {
             ...(data.zepp?.profile ? { age: form.age ? numeric(form.age) : null, sex } : {}),
             targetWeight: form.targetWeight ? numeric(form.targetWeight) : null,
             goalType,
-          }))
+          }), () => setEditing(false))
         }
       />
+      {!!data.goals.goalType && <Button secondary title="Cancel" action={() => setEditing(false)} />}
     </Card>
   );
 }
