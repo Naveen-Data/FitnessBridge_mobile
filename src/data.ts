@@ -93,7 +93,7 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; ok: boolean; message: string | null; since: string | null };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
@@ -180,6 +180,11 @@ export async function request<T>(
       throw new Error(
         "Check the date and values. One or more entries are invalid.",
       );
+    if (response.status === 502) {
+      // The server explains itself when the AI could not help; a proxy's own 502 does not.
+      const detail = await response.json().then((body) => body?.detail, () => null);
+      if (typeof detail === "string") throw new Error(detail);
+    }
     if (!response.ok)
       throw new Error(
         "Server error (" + response.status + "). Check the backend.",
@@ -207,6 +212,16 @@ export function searchNutritionFoods(config: Server, query: string) {
     "nutrition/search?q=" + encodeURIComponent(query),
   );
 }
+
+/** A packet's values as printed, to be checked before saving. */
+export type PacketLabel = {
+  name: string; brand: string | null; per: "100" | "serving"; servingG: number | null; warnings: string[];
+  calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null;
+};
+export const packets = (config: () => Server) => ({
+  find: (code: string) => request<{ sourceId: string; food: NutritionFood | null }>(config(), "nutrition/barcode/" + code),
+  read: (photos: string[]) => request<PacketLabel>(config(), "nutrition/label", { photos }),
+});
 
 export async function load(config: Server): Promise<Snapshot> {
   const query = "timeZone=" + encodeURIComponent(zone());

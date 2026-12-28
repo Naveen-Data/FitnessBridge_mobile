@@ -1,6 +1,9 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
 import { activityLine, bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
+import { per100 } from "../src/foods.ts";
+
+assert.deepEqual([per100(160, 40, "serving"), per100(400, 40, "100"), per100(400, null, undefined), per100(null, 40, "100")], [400, 400, 400, null]);
 
 // A straight 2.5 km: one point each 100 m, the first km at 40 s per point, then 30 s.
 const lat = (m) => 12 + m / 111195;

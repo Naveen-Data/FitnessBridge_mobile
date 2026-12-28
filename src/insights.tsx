@@ -451,7 +451,7 @@ export function CoachReview({ reply }: { reply: CoachReply }) {
   const hueOf = (key: string): Hue => key === "steps" ? "steps" : key === "activeCalories" ? "energy" : hues[key as HistoryKey] ?? "energy";
   return <>
     {!!reply.advice && <Label>{reply.advice}</Label>}
-    <Label muted size={12}>{reply.caption}</Label>
+    {!!reply.caption && <Label muted size={12}>{reply.caption}</Label>}
     {reply.sections.map((section) => <View key={section.title} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 14 }}>
       <View style={{ ...row, justifyContent: "space-between" }}>
         <Label bold>{section.title}</Label>

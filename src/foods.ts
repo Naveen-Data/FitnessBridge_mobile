@@ -26,6 +26,10 @@ export function toItem(ingredient: NonNullable<Meal["ingredients"]>[number]): Pl
   };
 }
 
+/** Form values for one amount as values per 100 g. Without a portion size they already are. */
+export const per100 = (value: number | null, size: number | null, per: string | undefined) =>
+  value == null ? null : Math.round(value * (size && per !== "100" ? 100 / size : 1) * 100) / 100;
+
 /** Foods logged before, most used first, each with the amount and portion last used. */
 export function recentFoods(meals: Meal[], limit = 8): PlateItem[] {
   const seen = new Map<string, { item: PlateItem; count: number; last: string }>();
