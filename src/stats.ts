@@ -7,9 +7,12 @@ const MIN_KM = 0.05;
 /** Exercises usually done one side at a time, where left and right reps can differ. */
 export const oneSided = (name: string) => /split squat|lunge|step[- ]?up|pistol|(single|one)[- ](arm|leg)/i.test(name);
 
+/** Usually done with no added weight; a logged weight of 0 means body weight alone. */
+export const bodyweightMove = (name: string) => /push[- ]?up|pull[- ]?up|chin[- ]?up|\bdips?\b|plank|^crunch|leg raise|mountain climber|nordic|russian twist|ab wheel|back extension/i.test(name);
+
 type LoggedSet = { reps: number; repsRight?: number | null; weight: number };
 export const setText = (set: LoggedSet) =>
-  (set.repsRight == null ? String(set.reps) : set.reps + "L / " + set.repsRight + "R") + " × " + set.weight + " kg";
+  (set.repsRight == null ? String(set.reps) : set.reps + "L / " + set.repsRight + "R") + (set.weight ? " × " + set.weight + " kg" : " reps · bodyweight");
 /** Load moved: both sides count. */
 export const volumeOf = (exercises: { sets: LoggedSet[] }[]) =>
   exercises.reduce((sum, exercise) => sum + exercise.sets.reduce((total, set) => total + set.weight * (set.reps + (set.repsRight || 0)), 0), 0);
