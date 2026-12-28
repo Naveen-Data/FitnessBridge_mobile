@@ -4,6 +4,18 @@ const minutesPerKm = (seconds: number) => Math.floor(seconds / 60) + ":" + Strin
 
 const MIN_KM = 0.05;
 
+type Mergeable = { activityType?: string; startedAt?: string | null; duration?: number | null };
+/** Whether two records can be copies of one session: compatible sport, and times that overlap if both have one. */
+export function canMerge(a: Mergeable, b: Mergeable) {
+  const type = (w: Mergeable) => w.activityType || "strength";
+  if (type(a) !== type(b) && type(a) !== "custom" && type(b) !== "custom") return false;
+  if (!a.startedAt || !a.duration || !b.startedAt || !b.duration) return true;
+  const span = (w: Mergeable) => [Date.parse(w.startedAt!), Date.parse(w.startedAt!) + w.duration! * 60000];
+  const [from, to] = span(a), [otherFrom, otherTo] = span(b);
+  // Over a minute, as the server requires.
+  return Math.min(to, otherTo) - Math.max(from, otherFrom) > 60000;
+}
+
 /** A typed start time ("18:30" or "6:30 pm") on the given day, or nothing if it is not one. */
 export function typedStart(day: string, text: string) {
   const match = /^\s*(\d{1,2})[:.](\d{2})\s*([ap])?\.?(m\.?)?\s*$/i.exec(text);
