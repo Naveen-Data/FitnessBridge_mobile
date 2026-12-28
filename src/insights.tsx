@@ -128,7 +128,7 @@ export function History({
 export function FoodSummary({ data, date }: { data: Snapshot; date: string }) {
   const day = data.days.find((item) => item.date === date);
   const unknown = data.meals.filter((meal) => meal.date === date && meal.calories == null).length;
-  const eaten = day?.calories ?? 0, target = data.goals.calories;
+  const eaten = day?.calories ?? 0, goals = day?.targets ?? data.goals, target = goals.calories;
   const left = target ? Math.round(target - eaten) : null;
   return <>
     <View>
@@ -136,7 +136,7 @@ export function FoodSummary({ data, date }: { data: Snapshot; date: string }) {
     </View>
     <Bar title="Calories" text={`${fmt(Math.round(eaten))}${target ? " / " + fmt(target) : ""} kcal`} share={target ? eaten / target : 0} hue="energy" />
     {(["protein", "carbs", "fat"] as const).map((key) => {
-      const value = day?.[key] ?? 0, goal = data.goals[key];
+      const value = day?.[key] ?? 0, goal = goals[key];
       return <Bar key={key} title={key[0].toUpperCase() + key.slice(1)} text={`${fmt(Math.round(value))}${goal ? " / " + fmt(goal) : ""} g`} share={goal ? value / goal : 0} hue={key} />;
     })}
     {unknown > 0 && <Label muted size={12}>{unknown === 1 ? "1 meal has" : unknown + " meals have"} no calories, so these totals are low.</Label>}
