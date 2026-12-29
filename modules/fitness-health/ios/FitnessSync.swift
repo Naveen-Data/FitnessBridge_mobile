@@ -389,7 +389,11 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
 public class FitnessHealthAppDelegateSubscriber: ExpoAppDelegateSubscriber {
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     UNUserNotificationCenter.current().delegate = WorkoutAlerts.shared
-    MainActor.assumeIsolated { FitnessSync.shared.startObservers() }
+    WorkoutAlerts.shared.registerButtons()
+    MainActor.assumeIsolated {
+      WorkoutControl.restore()
+      FitnessSync.shared.startObservers()
+    }
     return true
   }
 }

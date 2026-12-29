@@ -1,14 +1,15 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
-import { ActivityType, HeardWorkout, packets, Snapshot, storage, localDate, Workout } from "./data";
+import { ActivityType, HeardWorkout, packets, Snapshot, storage, localDate, Workout, WorkoutReview } from "./data";
 import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
 import { bodyweightMove, canMerge, heardMeasures, heardSets, oneSided, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
-import { activityLine, effort } from "./metrics";
+import { activityLine, effort, nextPeriod } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
+import { Review } from "./review";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -200,8 +201,9 @@ const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
   ],
 };
 
-export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, hear, incoming, taken }: DatedProps & {
+export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, hear, review, incoming, taken }: DatedProps & {
   scrollToTop: () => void; hear: ReturnType<typeof packets>["hear"];
+  review: (id: number, explain: boolean) => Promise<WorkoutReview>;
   /** Handed over from the Coach to change before logging; "taken" is called once it is in the form. */
   incoming?: HeardWorkout | null; taken?: () => void;
 }) {
@@ -434,6 +436,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
     if (!last) return;
     setStatsNote(routeNote(last));
     const duration = Math.round((Date.now() / 1000 - last.startedAt) / 6) / 10;
+    // The timer is gone after this, so keep the rests with their sets.
+    setMoves((current) => current.map((move) => ({ ...move, sets: move.sets.map((set) => set.period === undefined ? set : { ...set, restSeconds: last.periods[set.period]?.rest }) })));
     setTiming({ startedAt: new Date(last.startedAt * 1000).toISOString(), duration, route: last.route });
     // Measured values fill whatever was not typed in.
     void savedTargets().then((targets) => {
@@ -442,13 +446,14 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
     });
     setActivityData((current) => ({ ...workoutStats(last, duration), ...Object.fromEntries(Object.entries(current).filter(([, value]) => value.trim())) }));
   }
+  const usedPeriods = moves.flatMap((move) => move.sets.flatMap((set) => set.period === undefined ? [] : [set.period]));
   /** "Set done" also starts the break, so one tap covers both. */
   async function setDone(index: number, setIndex: number) {
-    const now = live.status?.phase === "working" ? await live.startBreak() : await live.refresh();
-    if (!now) return;
-    // Resting: the last period is this set's work and the rest now running.
-    const period = now.periods.length - 1;
-    if (moves.some((move) => move.sets.some((set) => set.period === period))) return;
+    // A set already timed but not filled in goes first, without stopping the one running now.
+    const waiting = live.status?.manual && nextPeriod(live.status, usedPeriods) !== null;
+    const now = live.status?.phase === "working" && !waiting ? await live.startBreak() : await live.refresh();
+    const period = now && nextPeriod(now, usedPeriods);
+    if (!now || period === null) return;
     setMoves((current) => current.map((move, i) => i !== index ? move : {
       ...move,
       sets: move.sets.map((set, n) => n === setIndex ? { ...set, suggested: undefined, period, workSeconds: now.periods[period].work } : set),
@@ -516,6 +521,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
       setManualOpen(false);
       setMoreOpen(null);
       setView("history");
+      setOpenWorkout(draftSourceId.current);  // shows its review
       draftSourceId.current = null;
       void storage.set("sessionDraft", "");  // also when the tab has been left
     }, editingWorkoutId === null ? undefined : "PUT");
@@ -667,7 +673,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                 {moreOpen === index
                   ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Pressable key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} style={{ paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Pressable>)}</ChoiceScroll>
                   : set.setType !== "normal" && <Label size={12} muted>{set.setType.replace("_", " ")}</Label>}
-                {running && setIndex === move.sets.findIndex((item) => item.period === undefined) && <Button title="Set done" action={() => void setDone(index, setIndex)} />}
+                {running && setIndex === move.sets.findIndex((item) => item.period === undefined) && (live.status?.manual && live.status.phase === "resting" && nextPeriod(live.status, usedPeriods) === null
+                  ? <Button title="Start set" action={() => void live.startSet()} />
+                  : <Button title="Set done" action={() => void setDone(index, setIndex)} />)}
                 {set.workSeconds !== undefined && <Label size={12} muted>Work {clock(set.workSeconds)} · Rest {clock((set.period !== undefined ? live.status?.periods[set.period]?.rest : undefined) ?? set.restSeconds ?? 0)}</Label>}
               </View>)}
               <View style={{ ...row, justifyContent: "space-between" }}>
@@ -719,7 +727,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
         {!sameDay.length && <Label muted>No workouts on this day.</Label>}
         {sameDay.slice(historyPage * 10, historyPage * 10 + 10).map((workout, index) => {
           const workoutId = typeof workout.id === "number" ? workout.id : null;
-          const key = String(workout.id ?? workout.name + index), open = openWorkout === key;
+          const key = String(workout.id ?? workout.name + index), open = openWorkout === key || (!!workout.sourceId && openWorkout === workout.sourceId);
           return <View key={key} style={{ gap: 10, borderTopWidth: index ? 1 : 0, borderTopColor: c.border, paddingTop: index ? 14 : 0 }}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => { setOpenWorkout(open ? null : key); setDeleteConfirmId(null); }} style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flex: 1, gap: 2 }}><Label bold size={16}>{workout.name}</Label><Label muted size={13}>{workoutLine(workout) || activityTitles[workout.activityType || "strength"]}</Label></View>
@@ -739,6 +747,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           })}
           {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
           <SessionExtras workout={workout} all={data.workouts} />
+          {data.zepp?.review && workoutId !== null && !!workout.exercises?.length && <Review workout={workout} load={review} ai={!!data.zepp.ai} />}
           {!!workout.sources && workout.sources.length > 1 && <Label muted size={12}>Combined from {workout.sources.map((source) => ({ zepp: "Zepp", fitnessbridge: "FitnessBridge", apple_health: "Apple Health" })[source]).join(" and ")}</Label>}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             <Button icon={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : undefined} title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { startBreak, startWorkout, stopWorkout, workoutStatus, WorkoutStatus } from "../health";
+import { startBreak, startSet, startWorkout, stopWorkout, workoutStatus, WorkoutStatus } from "../health";
 import { ActivityType, storage } from "./data";
 import { View } from "react-native";
 import { Button, Field, Label, Link, row, Theme } from "./ui";
@@ -23,6 +23,7 @@ export function useWorkout() {
     status,
     refresh,
     startBreak: async () => { await startBreak(); return refresh(); },
+    startSet: async () => { await startSet(); return refresh(); },
     end: async () => {
       const last = await stopWorkout();
       setStatus(null);
@@ -71,7 +72,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
   const lost = status && (status.signalAge === undefined || status.signalAge > 10);
   return <>
     {status ? <>
-      <Label size={40} bold color={c.accent}>{status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>
+      <Label size={40} bold color={c.accent}>{status.manual && !status.periods.length ? "Ready " : status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>
       <Label bold color={lost ? c.error : c.ink}>
         {status.problem ?? (status.signalAge === undefined ? "Connecting to the strap…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
       </Label>
@@ -86,12 +87,14 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
         ].filter(Boolean).join("  ·  ")}
       </Label>
       {!!status.routeProblem && <Label color={c.error}>{status.routeProblem}</Label>}
-      {status.phase === "working" && <Button title="Start break" action={() => void workout.startBreak()} />}
+      {status.phase === "working"
+        ? <Button title={status.manual ? "Stop set" : "Start break"} action={() => void workout.startBreak()} />
+        : status.manual && <Button title="Start set" action={() => void workout.startSet()} />}
       <Button title="End workout" secondary action={() => void workout.end().then(onEnd)} />
     </> : <>
       <Button title="Start workout" action={() => void start()} />
       <View style={{ ...row, justifyContent: "space-between" }}>
-        <View style={{ flex: 1 }}><Label size={13} muted>Break at {limits.high || 0} bpm, back at {limits.low || 0} · GPS {limits.gps ? "on" : "off"}</Label></View>
+        <View style={{ flex: 1 }}><Label size={13} muted>{activity === "strength" ? "Remind me to rest" : "Break"} at {limits.high || 0} bpm, back at {limits.low || 0} · GPS {limits.gps ? "on" : "off"}</Label></View>
         <Link icon={alertsOpen ? "Check" : "Edit"} title={alertsOpen ? "Done" : "Change"} action={() => setAlertsOpen(!alertsOpen)} />
       </View>
       {alertsOpen && <>

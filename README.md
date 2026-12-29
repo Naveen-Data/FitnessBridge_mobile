@@ -135,14 +135,26 @@ You can also speak or send photos here to log a meal or a workout. The app shows
 
 In **Training → Log**, choose the activity and tap **Start workout**. Tap **Change** to set the heart-rate limits, which are remembered per activity (default 160 and 110 bpm). The strap connects by itself and keeps reconnecting after any failure.
 
-- **Break:** tap **Set done** on a set, tap **Start break**, say "Hey Siri, start break in FitnessBridge", or let heart rate stay at or above the upper limit for 10 seconds.
+**Strength:** you start and stop every set. Heart rate only reminds you to rest or that you are ready.
+
+- **In the app:** tap **Start set**, then **Set done** on that set. **Set done** saves its work time and the rest after it.
+- **Action button:** in iPhone **Settings → Action Button → Shortcut**, choose FitnessBridge's **Start or stop set**. Sets timed this way wait in order: tap **Set done** once per set when you fill them in.
+- **Lock Screen and Dynamic Island:** the clock, set number, heart rate and a **Start set** or **Stop set** button show there. In the Dynamic Island, press and hold to see the button. On a locked iPhone, iOS asks for Face ID first.
+- **Notification:** heart-rate reminders have the same button: press and hold them. If Live Activities are off in iPhone Settings, one quiet notification keeps the button.
+- **Siri:** say "Hey Siri, start set in FitnessBridge" or "stop set in FitnessBridge".
+
+**Other activities:** work and rest switch by themselves.
+
+- **Break:** tap **Start break**, say "Hey Siri, start break in FitnessBridge", or let heart rate stay at or above the upper limit for 10 seconds.
 - **Resume:** after at least 30 seconds of rest, and 3 seconds at or below the lower limit, you get "Back to your workout", spoken if headphones are connected.
-- **Sets:** **Set done** records that set's work time and the rest after it. Work time starts at the resume alert, so it includes setting up.
+
 - **Finish:** tap **End workout**, then **Save workout**. The saved start time and length let the server merge it with the Zepp copy.
 
-The checks run natively, so they continue with the screen locked.
+The checks run natively, so they continue with the screen locked. The running workout is also saved on the iPhone every few seconds: if the app closes in the middle, open it again within 4 hours and it carries on.
 
 **Siri:** after an activity has been started once from the app, say "Hey Siri, start running workout in FitnessBridge" (also strength, cycling, swimming, boxing, HYROX or MMA). Siri uses that activity's last limits, or asks you to set them up.
+
+**Workout review:** open a strength workout under **History**; a new one opens after saving. The review compares it with last time, points out falling reps and big weight jumps, counts the week's sets per muscle, and says what weight and reps to use next. With AI on, the coach adds a short comment. You can also ask the coach "How was my workout?" Enter the total for two dumbbells, not one.
 
 **Route:** with GPS on (the default for running and cycling; **Change** switches it) the iPhone records the track, distance, pace, speed and elevation gain, so carry the phone. Ending a workout fills these in, along with duration and average and maximum heart rate. Under **History**, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
 

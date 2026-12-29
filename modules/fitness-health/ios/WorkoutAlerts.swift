@@ -10,15 +10,52 @@ final class WorkoutAlerts: NSObject, UNUserNotificationCenterDelegate, AVSpeechS
     voice.delegate = self
   }
 
+  // Both answer through the completion handler: the async versions answer off the main thread, and
+  // iOS then ends the app, taking the running workout with it.
+
   // Show and sound the alert while the app is open too.
-  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-    [.banner, .sound]
+  func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                              withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+    done(notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .sound, .list])
   }
 
-  func send(_ phase: WorkoutMonitor.Phase, bpm: Int) {
+  /// The buttons on workout notifications. They work without unlocking the iPhone.
+  func registerButtons() {
+    UNUserNotificationCenter.current().setNotificationCategories(Set([("startSet", "Start set"), ("stopSet", "Stop set")].map { id, title in
+      UNNotificationCategory(identifier: id, actions: [UNNotificationAction(identifier: id, title: title)], intentIdentifiers: [])
+    }))
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                              withCompletionHandler done: @escaping () -> Void) {
+    let action = response.actionIdentifier
+    Task { @MainActor in
+      if action == "startSet" { WorkoutControl.startSet() }
+      if action == "stopSet" { WorkoutControl.startBreak() }
+      await WorkoutControl.settled()
+      done()
+    }
+  }
+
+  /// Keeps one quiet notification in the list with the button for the next step.
+  func showButton(_ phase: WorkoutMonitor.Phase) {
     let content = UNMutableNotificationContent()
-    content.title = phase == .resting ? "Take a break" : "Back to your workout"
+    content.title = phase == .working ? "Set running" : "Ready when you are"
+    content.body = phase == .working ? "Press and hold to stop the set." : "Press and hold to start a set."
+    content.categoryIdentifier = phase == .working ? "stopSet" : "startSet"
+    content.interruptionLevel = .passive
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "workout", content: content, trigger: nil))
+  }
+
+  func clear() {
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["workout"])
+  }
+
+  func send(_ phase: WorkoutMonitor.Phase, bpm: Int, manual: Bool) {
+    let content = UNMutableNotificationContent()
+    content.title = phase == .resting ? "Take a break" : manual ? "Ready for your next set" : "Back to your workout"
     content.body = "Heart rate \(bpm) bpm"
+    if manual { content.categoryIdentifier = phase == .resting ? "stopSet" : "startSet" }
     // The spoken alert replaces the chime when headphones are on.
     content.sound = speak("\(content.title). Heart rate \(bpm).") ? nil : .default
     UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "workout", content: content, trigger: nil))

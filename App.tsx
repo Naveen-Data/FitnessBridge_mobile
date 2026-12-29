@@ -777,7 +777,7 @@ function Fitness() {
               ) : tab === "Recovery" ? (
                 <Recovery recoveryStart={recoveryStart} setRecoveryStart={setRecoveryStart} data={data} date={selectedDate} setDate={setSelectedDate} />
               ) : tab === "Training" ? (
-                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} review={(id, explain) => request(config.current!, `workouts/${id}/review?timeZone=${encodeURIComponent(zone())}&explain=${explain}`)} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
                 <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
