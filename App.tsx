@@ -157,9 +157,14 @@ function Fitness() {
   }
 
   async function storePendingBluetooth() {
-    const pending = JSON.parse((await storage.get("pendingBluetooth")) || "[]") as BluetoothReading[];
-    await storage.set("pendingBluetooth", JSON.stringify([...pending, ...bluetoothBuffer.current].slice(-5000)));
-    bluetoothBuffer.current = [];
+    // Taken out first: more readings arrive while this one is being stored.
+    const taken = bluetoothBuffer.current.splice(0);
+    try {
+      const pending = JSON.parse((await storage.get("pendingBluetooth")) || "[]") as BluetoothReading[];
+      await storage.set("pendingBluetooth", JSON.stringify([...pending, ...taken].slice(-5000)));
+    } catch {
+      bluetoothBuffer.current.unshift(...taken);
+    }
   }
 
   function navigate(to: Tab) {
@@ -302,7 +307,8 @@ function Fitness() {
         uuid: newRequestId(), metric: "heartRate", start: now, end: now,
         source: "Helio Bluetooth", unit: "bpm", value: event.bpm,
       });
-      void flushBluetooth().catch(() => { void storePendingBluetooth(); });
+      // A reading comes every second; the timer below sends what is left.
+      if (bluetoothBuffer.current.length >= 30) void flushBluetooth().catch(() => { void storePendingBluetooth(); });
     });
     const uploadTimer = setInterval(() => {
       void flushBluetooth().catch(() => { void storePendingBluetooth(); });
@@ -321,6 +327,7 @@ function Fitness() {
       setRefreshing(true);
       try {
         const s: Server = JSON.parse(saved);
+        await storage.set("server", saved).catch(() => undefined); // older versions let it into backups
         await connect(server(s.url, s.token), true);
         if (ios) void syncNow();
       } catch (e) {

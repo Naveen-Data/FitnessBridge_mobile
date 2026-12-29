@@ -116,7 +116,8 @@ export const storage = {
       sessionStorage.setItem(key, value);
       return Promise.resolve();
     }
-    return Store.setItemAsync(key, value);
+    // Readable while the phone is locked, for Siri and workouts, and never copied into a backup.
+    return Store.setItemAsync(key, value, { keychainAccessible: Store.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY });
   },
 };
 
@@ -264,8 +265,8 @@ export async function load(config: Server): Promise<Snapshot> {
     request<Goals>(config, "goals"),
     request<ZeppChart[]>(config, `zepp/charts?fromDate=${fromDate}&toDate=${toDate}`),
     request<PhysiologyPoint[]>(config, `charts/physiology?fromDate=${fromDate}&toDate=${toDate}&timeZone=${encodeURIComponent(zone())}`),
-    // Older servers have no status route; that is not an error.
-    request<ZeppStatus>(config, "zepp/status").catch(() => null),
+    // Older servers have no status route. Any other failure counts: without the answer, a workout would be saved without its route.
+    request<ZeppStatus>(config, "zepp/status").catch((error) => { if (String(error).includes("(404)")) return null; throw error; }),
   ]);
   return {
     days, meals, goals,
