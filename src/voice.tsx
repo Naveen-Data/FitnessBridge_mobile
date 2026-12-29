@@ -1,15 +1,22 @@
 import { ExpoSpeechRecognitionModule as Speech, useSpeechRecognitionEvent } from "expo-speech-recognition";
-import React, { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { Platform, View } from "react-native";
 import { joinSpeech } from "./foods";
-import { Button, Field, Label, Link, row } from "./ui";
+import { Scanner } from "./scan";
+import { Busy, Button, Fail, Field, Label, Link, row } from "./ui";
 
 const canListen = () => { try { return Speech.isRecognitionAvailable(); } catch { return false; } };
+/** Hand the sound back, so music paused for listening plays on. */
+const quiet = () => { if (Platform.OS === "ios") try { Speech.setAudioSessionActiveIOS(false, { notifyOthersOnDeactivation: true }); } catch { /* something else is playing */ } };
 // The phone cannot do it alone: this language is not downloaded, or not offered.
 const needsApple = ["service-not-allowed", "language-not-supported", "not-allowed"];
 
-/** Listens for what was eaten. The words stay in a box, so a misheard one can be fixed by hand. */
-export function SayFood({ names, find, close }: { names: string[]; find: (text: string) => Promise<void>; close: () => void }) {
+/** Listens. The words stay in a box, so a misheard one can be fixed by hand. */
+export function Say({ title, example, action, names, send: use, close }: {
+  title: string; example: string; action: string;
+  /** Words dictation would otherwise mishear. */
+  names: string[]; send: (text: string) => Promise<void>; close: () => void;
+}) {
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [problem, setProblem] = useState("");
@@ -49,7 +56,7 @@ export function SayFood({ names, find, close }: { names: string[]; find: (text: 
   const first = useRef(listen);
   useEffect(() => {
     if (canListen()) void first.current();
-    return () => { try { Speech.abort(); } catch { /* it never started */ } };
+    return () => { try { Speech.abort(); } catch { /* it never started */ } quiet(); };
   }, []);
 
   useSpeechRecognitionEvent("result", (event) => {
@@ -75,23 +82,24 @@ export function SayFood({ names, find, close }: { names: string[]; find: (text: 
   useSpeechRecognitionEvent("end", () => {
     if (retry.current) { begin(); return; }
     setListening(false);
+    quiet();
     if (!send.current) return;
     send.current = false;
-    if (latest.current.length > 1) void find(latest.current);
+    if (latest.current.length > 1) void use(latest.current);
     else setProblem("Nothing was heard. Try again, or type it below.");
   });
 
   return (
     <View style={{ gap: 9 }}>
-      <Label bold>{listening ? "Listening…" : "What did you eat?"}</Label>
-      <Label muted size={13}>For example: two rotis, a bowl of dal and 200 grams of curd.</Label>
+      <Label bold>{listening ? "Listening…" : title}</Label>
+      <Label muted size={13}>For example: {example}.</Label>
       {!!problem && <Label size={13}>{problem}</Label>}
-      <Field title="What you ate" hideTitle multiline editable={!listening} value={text} set={setText} placeholder={listening ? "Speak now" : "Say it or type it"} />
+      <Field title="What you said" hideTitle multiline editable={!listening} value={text} set={setText} placeholder={listening ? "Speak now" : "Say it or type it"} />
       {listening
         ? <Button title="Done" action={() => { send.current = true; Speech.stop(); }} />
-        : <Button title="Find these foods" action={() => {
-            if (text.trim().length < 2) throw new Error("Say or type what you ate.");
-            void find(text.trim());
+        : <Button title={action} action={() => {
+            if (text.trim().length < 2) throw new Error("Say it or type it first.");
+            void use(text.trim());
           }} />}
       <View style={row}>
         {!listening && canListen() && <Link title="Speak again" action={() => void listen()} />}
@@ -99,4 +107,39 @@ export function SayFood({ names, find, close }: { names: string[]; find: (text: 
       </View>
     </View>
   );
+}
+
+type CaptureProps = Omit<Parameters<typeof Say>[0], "send" | "close"> & {
+  photoTitle: string; photoHint: string;
+  /** Throws when nothing usable was found; the words and photos are then kept for another try. */
+  send: (text: string, photos: string[]) => Promise<void>;
+};
+/** A mic and a camera button, and what each one opens. */
+export function Capture({ photoTitle, photoHint, send, ...say }: CaptureProps) {
+  const fail = useContext(Fail), busy = useContext(Busy);
+  const [open, setOpen] = useState<"say" | "photo" | null>(null);
+  const [working, setWorking] = useState("");
+  const [shots, setShots] = useState<string[]>([]);
+  async function use(text: string, photos: string[]) {
+    if (photos.length) { setOpen(null); setShots(photos); }
+    setWorking(photos.length ? "Reading the photo… this can take half a minute." : "Working it out…");
+    try {
+      await send(text, photos);
+      setOpen(null);
+      setShots([]);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "That could not be read. Try again.");
+    } finally {
+      setWorking("");
+    }
+  }
+  return <>
+    {!!working && <Label muted>{working}</Label>}
+    {open === "say" && <Busy.Provider value={busy || !!working}><Say {...say} send={(text) => use(text, [])} close={() => setOpen(null)} /></Busy.Provider>}
+    {open !== "say" && !working && <View style={{ ...row, alignItems: "stretch" }}>
+      <View style={{ flex: 1 }}><Button secondary title="Speak" action={() => setOpen("say")} /></View>
+      <View style={{ flex: 1 }}><Button secondary title={shots.length ? "Photos again" : "Take photo"} action={() => setOpen("photo")} /></View>
+    </View>}
+    {open === "photo" && <Scanner mode="label" title={photoTitle} hint={photoHint} onCode={() => undefined} onPhotos={(photos) => void use("", photos)} taken={shots} close={() => setOpen(null)} />}
+  </>;
 }

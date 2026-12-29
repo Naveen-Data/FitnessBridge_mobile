@@ -60,9 +60,12 @@ type Props = {
   /** Photos already taken of this packet. */
   taken: string[];
   close: () => void;
+  /** For photos of something other than a packet. */
+  title?: string;
+  hint?: string;
 };
 
-export function Scanner({ mode, onCode, onPhotos, taken, close }: Props) {
+export function Scanner({ mode, onCode, onPhotos, taken, close, title, hint }: Props) {
   const c = React.useContext(Theme);
   const [permission, ask] = useCameraPermissions();
   const camera = useRef<CameraView>(null);
@@ -99,10 +102,11 @@ export function Scanner({ mode, onCode, onPhotos, taken, close }: Props) {
     <Modal animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg, paddingTop: 60, paddingBottom: 36, paddingHorizontal: 18, gap: 14 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
-          <Label bold size={20}>{mode === "code" ? "Scan a barcode" : "Photograph the packet"}</Label>
+          <Label bold size={20}>{title ?? (mode === "code" ? "Scan a barcode" : "Photograph the packet")}</Label>
           <Link title="Close" action={close} />
         </View>
         <Label muted>{mode === "code" ? "Point the camera at the barcode."
+          : hint && photos.length < 2 ? hint
           : !photos.length ? "Fill the frame with the nutrition table, flat and in good light."
           : photos.length === 1 ? "Got the table. Add the front for its name and the side with the barcode, or read it now." : `${photos.length} of 3 photos taken. All of them are read together.`}</Label>
         {permission?.granted
@@ -111,7 +115,7 @@ export function Scanner({ mode, onCode, onPhotos, taken, close }: Props) {
               barcodeScannerSettings={mode === "code" ? { barcodeTypes } : undefined}
               onBarcodeScanned={mode === "code" ? ({ data, type }) => { const code = productCode(data, type); if (code) found(code); } : undefined} />
           : <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
-              <Label>{permission?.canAskAgain === false ? "Camera access is off for FitnessBridge." : "FitnessBridge needs the camera to read packets."}</Label>
+              <Label>{permission?.canAskAgain === false ? "Camera access is off for FitnessBridge." : "FitnessBridge needs the camera to take photos."}</Label>
               <Button title={permission?.canAskAgain === false ? "Open iPhone Settings" : "Allow camera"} action={() => void (permission?.canAskAgain === false ? Linking.openSettings() : ask())} />
             </View>}
         {!!error && <Label color={c.error}>{error}</Label>}

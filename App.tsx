@@ -34,6 +34,7 @@ import {
   localDate,
 } from "./src/data";
 import { CoachReview, Recovery, Today } from "./src/insights";
+import { CoachCapture, Entry, EntryCard } from "./src/coach";
 import { readCache, writeCache } from "./src/cache";
 import { Save, Targets, Training } from "./src/logs";
 import { Nutrition } from "./src/nutrition";
@@ -115,6 +116,9 @@ function Fitness() {
   const [messages, setMessages] = useState<{ title: string; reply: CoachReply }[]>(
     [],
   );
+  /** Said or photographed in the Coach and not logged yet; "handed" once it is being changed in its own tab. */
+  const [entry, setEntry] = useState<Entry | null>(null);
+  const [handed, setHanded] = useState<Entry | { kind: "label"; photos: string[] } | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [zeppToken, setZeppToken] = useState("");
   const [zeppUser, setZeppUser] = useState("");
@@ -161,6 +165,7 @@ function Fitness() {
   function navigate(to: Tab) {
     if (draftTab.current !== to) setDates((current) => ({ ...current, [to]: localDate() }));
     setRecoveryStart(undefined);
+    setHanded(null);
     setTab(to);
     setNote("");
     setError("");
@@ -441,12 +446,12 @@ function Fitness() {
       clear?.();
       setNote("Saved.");
     }, quiet);
-  // After each question, and on opening the tab: labels use tokens too.
+  // After each question or entry, and on opening the tab: labels use tokens too.
   const aiOn = Boolean(data?.zepp?.ai);
   useEffect(() => {
     if (tab !== "Coach" || !aiOn || !config.current) return;
     request<AiUsage>(config.current, "ai/usage").then(setUsage, () => setUsage(null));
-  }, [tab, aiOn, messages]);
+  }, [tab, aiOn, messages, entry]);
   function saveZepp() {
     void run(async () => {
       if (!zeppToken.trim()) throw new Error("Paste your Zepp token.");
@@ -459,9 +464,20 @@ function Fitness() {
       setNote(daysToFetch ? `Zepp is connected. Fetching ${daysToFetch} missed ${daysToFetch === 1 ? "day" : "days"} in the background.` : "Zepp is connected.");
     });
   }
-  function ask(period?: "daily" | "weekly") {
+  /** Open what the Coach found in its own tab, filled in. */
+  function handOver(found: NonNullable<typeof handed>) {
+    const to = found.kind === "workout" ? "Training" : "Nutrition";
+    navigate(to);
+    setHanded(found);
+    if (found.kind === "label") return;
+    if (draftTab.current !== to) setDates((current) => ({ ...current, [to]: found.date }));
+    // Training keeps it until it is in the form, which may hold another workout.
+    if (found.kind === "food") setEntry(null);
+  }
+  function ask(period?: "daily" | "weekly", spoken?: string) {
+    if (spoken) setQuestion(spoken);
     void run(async () => {
-      const message = question.trim();
+      const message = (spoken ?? question).trim();
       if (!period && !message) throw new Error("Enter a question.");
       const reply = await request<CoachReply>(
         config.current!,
@@ -754,9 +770,9 @@ function Fitness() {
               ) : tab === "Recovery" ? (
                 <Recovery recoveryStart={recoveryStart} setRecoveryStart={setRecoveryStart} data={data} date={selectedDate} setDate={setSelectedDate} />
               ) : tab === "Training" ? (
-                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
                   <View style={grid}>
@@ -782,6 +798,7 @@ function Fitness() {
                         placeholder="How has my training volume changed?"
                       />
                       <Button title={busy ? "Looking at your data…" : "Ask coach"} action={() => ask()} />
+                      {data.zepp?.capture && !entry && <CoachCapture data={data} hear={packets(() => config.current!).hear} found={setEntry} label={(photos) => handOver({ kind: "label", photos })} ask={(text) => ask(undefined, text)} />}
                       {!data.zepp?.ai && <Label muted size={12}>AI is off on your server, so answers show your numbers only.</Label>}
                       {aiOn && usage && <Bar title="AI used today" hue="energy" share={usage.tokens / usage.limit}
                         text={`${usage.tokens && usage.tokens / usage.limit < 0.001 ? "under 0.1" : fmt((usage.tokens / usage.limit) * 100)}%`} />}
@@ -789,6 +806,7 @@ function Fitness() {
                       {!!messages.length && <Link title="Start a new conversation" action={() => setMessages([])} />}
                     </Card>
                   </View>
+                  {entry && <View style={grid}><EntryCard key={JSON.stringify(entry)} entry={entry} data={data} save={save} done={() => setEntry(null)} change={handOver} /></View>}
                   {messages.map((m, i) => (
                     <View key={i} style={grid}>
                       <Card title={m.title}>
