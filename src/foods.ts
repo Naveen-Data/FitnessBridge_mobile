@@ -3,7 +3,9 @@ import type { NutritionFood, Snapshot } from "./data";
 export type Meal = Snapshot["meals"][number];
 export type MealType = "breakfast" | "lunch" | "snack" | "dinner";
 export const mealTypes: MealType[] = ["breakfast", "lunch", "snack", "dinner"];
-export type PlateItem = { food: NutritionFood; grams: string; preparation: string; servingG?: number; servingName?: string };
+export type PlateItem = { food: NutritionFood; grams: string; preparation: string; servingG?: number; servingName?: string;
+  /** From a spoken sentence: the words for this food, and other foods it may have been. */
+  said?: string; others?: NutritionFood[] };
 
 export const mealTypeAt = (hour: number): MealType =>
   hour >= 4 && hour < 11 ? "breakfast" : hour >= 11 && hour < 16 ? "lunch" : hour >= 19 || hour < 4 ? "dinner" : "snack";
@@ -35,6 +37,13 @@ export function productCode(text: string, type = "") {
   if (!/^(\d{8}|\d{12,14})$/.test(code)) return null;
   const sum = [...code].reverse().reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
   return sum % 10 ? null : code.replace(/^0(?=\d{13}$)/, "");
+}
+
+/** Dictation arrives in pieces, and sometimes the last piece repeats everything before it. */
+export function joinSpeech(before: string, part: string) {
+  const [a, b] = [before.trim(), part.trim()];
+  if (!a || (b + " ").toLowerCase().startsWith(a.toLowerCase() + " ")) return b || a;
+  return !b || a.toLowerCase().endsWith(" " + b.toLowerCase()) ? a : a + " " + b;
 }
 
 /** Form values for one amount as values per 100 g. Without a portion size they already are. */

@@ -5,9 +5,12 @@ import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, MealType, mealTy
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Photos, Scanner, systemScan } from "./scan";
+import { SayFood } from "./voice";
 import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void };
+/** Helps dictation with names it would otherwise mishear. */
+const foodWords = "roti,chapati,paratha,naan,phulka,dosa,idli,vada,sambar,rasam,upma,poha,pongal,uttapam,dal,dal tadka,dal makhani,rajma,chole,chana,paneer,palak paneer,curd,raita,lassi,buttermilk,ghee,khichdi,biryani,pulao,jeera rice,sabzi,aloo gobi,bhindi,baingan bharta,kadhi,pakora,samosa,chutney,pickle,papad,halwa,kheer,ladoo,chikki,besan chilla,sprouts,makhana,tofu,oats,muesli,whey protein,peanut butter,egg bhurji,omelette,chicken curry,tandoori chicken,fish curry,keema,ragi,jowar,bajra,katori".split(",");
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1);
 const macroKeys = [["calories", "Calories (kcal)"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"], ["fat", "Fat (g)"], ["fiber", "Fiber (g)"]] as const;
 const optional = (value?: string) => (value?.trim() ? numeric(value) : null);
@@ -47,6 +50,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [editing, setEditing] = useState<{ id: number; date: string } | null>(null);
   const [panel, setPanel] = useState<"quick" | "custom" | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [saying, setSaying] = useState(false);
+  /** Said, but not in any food list. */
+  const [unmatched, setUnmatched] = useState<string[]>([]);
   const [camera, setCamera] = useState<"code" | "fill" | "label" | null>(null);
   const [working, setWorking] = useState("");
   // The last packet scanned, so its label can be photographed when nobody knows it or its values are wrong.
@@ -55,6 +61,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   /** Photos the form was read from; kept when reading fails so they need not be taken again. */
   const [shots, setShots] = useState<string[]>([]);
   const [portionFor, setPortionFor] = useState<number | null>(null);
+  const [othersFor, setOthersFor] = useState<number | null>(null);
   const [portionName, setPortionName] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ text: string; results: NutritionFood[]; error: string }>({ text: "", results: [], error: "" });
@@ -66,7 +73,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [weight, setWeight] = useState("");
 
-  const hasDraft = Boolean(editing || items.length || name || note || query || weight || Object.values(values).some(Boolean));
+  const hasDraft = Boolean(editing || saying || items.length || name || note || query || weight || Object.values(values).some(Boolean));
   useEffect(() => {
     if (!hasDraft) return;
     draftTabRef.current = "Nutrition";
@@ -101,7 +108,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const clearLabel = () => { setWarnings([]); setShots([]); setMore(false); };
   function reset() {
     setItems([]); setName(""); setNote(""); setDetails(false); setEditing(null);
-    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setFactsFor(""); setPacket(null); clearLabel();
+    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setFactsFor(""); setUnmatched([]); setOthersFor(null); setSaying(false); setPacket(null); clearLabel();
     setMealType(mealTypeAt(new Date().getHours()));
   }
   function add(item: PlateItem) {
@@ -222,6 +229,27 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setWorking("");
     }
   }
+  async function findSpoken(text: string) {
+    setWorking("Finding your foods…");
+    try {
+      const usual = recentFoods(data.meals, 30);
+      const found = await packets.spoken(text, usual.map(({ food, servingG, servingName }) => ({ name: food.name.slice(0, 120), ...(servingG ? { servingG, servingName } : {}) })));
+      const plate: PlateItem[] = [], missing: string[] = [];
+      for (const { said, search: words, grams, usual: known, food, others } of found) {
+        const item = known != null && usual[known] ? usual[known]
+          : food ? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) } : null;
+        if (item) plate.push({ ...item, ...(grams ? { grams: String(grams) } : {}), said, others });
+        else missing.push(words);
+      }
+      setItems((current) => [...current, ...plate]);
+      setUnmatched(missing);
+      setSaying(false);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "The foods could not be found.");
+    } finally {
+      setWorking("");
+    }
+  }
   function edit(meal: Meal) {
     reset();
     setEditing({ id: meal.id, date: meal.date });
@@ -269,13 +297,20 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <View style={{ flex: 1 }}>{factsToggle("plate:" + index, <><Label bold>{item.food.name}</Label>
                   <Label muted size={12}>{kcalOf(item) == null ? "calories unknown" : fmt(Math.round(kcalOf(item)!)) + " kcal"}{item.servingG ? ` · ${fmt(Number(item.grams) / item.servingG)} × ${item.servingName} (${fmt(item.servingG)} g)` : ""}</Label></>)}</View>
-                {link("Remove", () => { setFactsFor(""); setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); })}
+                {link("Remove", () => { setFactsFor(""); setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); setOthersFor(null); })}
               </View>
               <View style={{ ...row, alignItems: "flex-end" }}>
                 <Button secondary title="−" action={() => change(index, { grams: step(item, -1) })} />
                 <Field title="Grams" number value={item.grams} set={(grams) => change(index, { grams })} />
                 <Button secondary title="+" action={() => change(index, { grams: step(item, 1) })} />
               </View>
+              {!!item.said && <Label muted size={12}>You said “{item.said}”</Label>}
+              {!!item.others?.length && (othersFor === index
+                ? <View>{item.others.map((food) => <Link key={food.provider + food.sourceId} title={`${food.name}${food.nutrients.caloriesKcal == null ? "" : " · " + fmt(food.nutrients.caloriesKcal) + " kcal per 100 g"}`} action={() => {
+                    change(index, { food, servingG: undefined, servingName: undefined, ...portionOf(food), others: [item.food, ...item.others!.filter((other) => other !== food)] });
+                    setOthersFor(null);
+                  }} />)}</View>
+                : link("Not this food? Choose another", () => setOthersFor(index)))}
               {factsFor === "plate:" + index && <FoodFacts food={item.food} grams={Number(item.grams)} />}
               {!!data.zepp?.portions && (portionFor === index
                 ? <View style={{ ...row, alignItems: "flex-end" }}>
@@ -288,6 +323,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 : link("Name this amount as a portion", () => { setPortionFor(index); setPortionName(""); }))}
             </View>)}
 
+            {unmatched.map((words) => <Link key={words} title={`“${words}” was not found. Search for it`} action={() => { setQuery(words); setUnmatched((current) => current.filter((other) => other !== words)); }} />)}
             {!!items.length && <>
               <Button title={`${editing ? "Save changes" : "Log " + mealType}${total ? " · " + fmt(Math.round(total)) + " kcal" : ""}`} action={logPlate} />
               {details ? <>
@@ -298,7 +334,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", reset)}
 
             {!!working && <Label muted>{working}</Label>}
-            {panel !== "quick" && <>
+            {saying && <Busy.Provider value={busy || !!working}><SayFood names={[...recent.map((item) => item.food.name), ...foodWords]} find={findSpoken} close={() => setSaying(false)} /></Busy.Provider>}
+            {panel !== "quick" && !saying && <>
+              {data.zepp?.spoken && !working && !busy && <Button secondary title="Say what you ate" action={() => setSaying(true)} />}
               {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => void scan()} />}
               {data.zepp?.barcodes && !working && !packet && !items.length && link("Type the barcode number", () => setCamera("code"))}
               {packet?.food && !working && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
