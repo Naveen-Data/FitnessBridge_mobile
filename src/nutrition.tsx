@@ -1,22 +1,32 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NutritionFood, packets, Snapshot } from "./data";
-import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, microParts, per100, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
+import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, mealName, MealType, mealTypeAt, mealTypes, microLabel, microParts, per100, plateFrom, PlateItem, portionOf, recentFoods, step, toItem, usualNames } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Photos, Scanner, systemScan } from "./scan";
-import { SayFood } from "./voice";
+import { Say } from "./voice";
 import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 
-type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void };
+type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
+  /** Handed over from the Coach: foods to change before logging, or photos of a packet. */
+  incoming?: { mealType?: MealType; items?: PlateItem[]; missing?: string[]; photos?: string[] } | null };
 /** Helps dictation with names it would otherwise mishear. */
-const foodWords = "roti,chapati,paratha,naan,phulka,dosa,idli,vada,sambar,rasam,upma,poha,pongal,uttapam,dal,dal tadka,dal makhani,rajma,chole,chana,paneer,palak paneer,curd,raita,lassi,buttermilk,ghee,khichdi,biryani,pulao,jeera rice,sabzi,aloo gobi,bhindi,baingan bharta,kadhi,pakora,samosa,chutney,pickle,papad,halwa,kheer,ladoo,chikki,besan chilla,sprouts,makhana,tofu,oats,muesli,whey protein,peanut butter,egg bhurji,omelette,chicken curry,tandoori chicken,fish curry,keema,ragi,jowar,bajra,katori".split(",");
+export const foodWords = "roti,chapati,paratha,naan,phulka,dosa,idli,vada,sambar,rasam,upma,poha,pongal,uttapam,dal,dal tadka,dal makhani,rajma,chole,chana,paneer,palak paneer,curd,raita,lassi,buttermilk,ghee,khichdi,biryani,pulao,jeera rice,sabzi,aloo gobi,bhindi,baingan bharta,kadhi,pakora,samosa,chutney,pickle,papad,halwa,kheer,ladoo,chikki,besan chilla,sprouts,makhana,tofu,oats,muesli,whey protein,peanut butter,egg bhurji,omelette,chicken curry,tandoori chicken,fish curry,keema,ragi,jowar,bajra,katori".split(",");
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1);
 const macroKeys = [["calories", "Calories (kcal)"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"], ["fat", "Fat (g)"], ["fiber", "Fiber (g)"]] as const;
 const optional = (value?: string) => (value?.trim() ? numeric(value) : null);
 const wrap = { ...row, flexWrap: "wrap" } as const;
 
 const amountText = (value: number | null) => (value != null && value > 0 && value < 1 ? String(Number(value.toFixed(2))) : fmt(value));
+
+/** The plate as the server stores it. */
+export const ingredientsOf = (items: PlateItem[], portions?: boolean) =>
+  items.map(({ food, grams, preparation, servingG, servingName }) => ({
+    name: food.name, quantity: numeric(grams), preparation,
+    source: food.provider, sourceId: food.sourceId, nutrientsPer100g: food.nutrients,
+    ...(portions && servingG ? { servingG, servingName } : {}),
+  }));
 
 /** All that is known about one food, per 100 g and in the amount eaten. */
 function FoodFacts({ food, grams }: { food: NutritionFood; grams: number }) {
@@ -39,11 +49,11 @@ function FoodFacts({ food, grams }: { food: NutritionFood; grams: number }) {
   </View>;
 }
 
-export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop }: Props) {
+export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
   const [view, setView] = useState<"log" | "trends">("log");
-  const [mealType, setMealType] = useState<MealType>(() => mealTypeAt(new Date().getHours()));
-  const [items, setItems] = useState<PlateItem[]>([]);
+  const [mealType, setMealType] = useState<MealType>(() => incoming?.mealType ?? mealTypeAt(new Date().getHours()));
+  const [items, setItems] = useState<PlateItem[]>(incoming?.items ?? []);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [details, setDetails] = useState(false);
@@ -52,7 +62,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [values, setValues] = useState<Record<string, string>>({});
   const [saying, setSaying] = useState(false);
   /** Said, but not in any food list. */
-  const [unmatched, setUnmatched] = useState<string[]>([]);
+  const [unmatched, setUnmatched] = useState<string[]>(incoming?.missing ?? []);
   const [camera, setCamera] = useState<"code" | "fill" | "label" | null>(null);
   const [working, setWorking] = useState("");
   // The last packet scanned, so its label can be photographed when nobody knows it or its values are wrong.
@@ -103,7 +113,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const recent = recentFoods(data.meals);
   const previous = lastMeal(data.meals, mealType);
   const total = items.reduce((sum, item) => sum + (kcalOf(item) ?? 0), 0);
-  const defaultName = items.length === 1 ? items[0].food.name : cap(mealType) + " #" + (list.filter((meal) => (meal.mealType || "snack") === mealType).length + 1);
+  const defaultName = mealName(items, data.meals, date, mealType);
 
   /** Typed values stay as typed and only change meaning; values read from a photo are shown for the other amount. */
   function switchColumn(per: "100" | "serving") {
@@ -152,11 +162,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   function logPlate() {
     send(() => body({
       name: name.trim() || defaultName,
-      ingredients: items.map(({ food, grams, preparation, servingG, servingName }) => ({
-        name: food.name, quantity: numeric(grams), preparation,
-        source: food.provider, sourceId: food.sourceId, nutrientsPer100g: food.nutrients,
-        ...(data.zepp?.portions && servingG ? { servingG, servingName } : {}),
-      })),
+      ingredients: ingredientsOf(items, data.zepp?.portions),
     }));
   }
   function logQuick() {
@@ -250,18 +256,17 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setWorking("");
     }
   }
+  const firstPhotos = useRef(incoming?.photos);
+  useEffect(() => {
+    const photos = firstPhotos.current;
+    firstPhotos.current = undefined;
+    if (photos) void Promise.resolve().then(() => readPacket(photos));
+  });
   async function findSpoken(text: string) {
     setWorking("Finding your foods…");
     try {
       const usual = recentFoods(data.meals, 30);
-      const found = await packets.spoken(text, usual.map(({ food, servingG, servingName }) => ({ name: food.name.slice(0, 120), ...(servingG ? { servingG, servingName } : {}) })));
-      const plate: PlateItem[] = [], missing: string[] = [];
-      for (const { said, search: words, grams, usual: known, food, others } of found) {
-        const item = known != null && usual[known] ? usual[known]
-          : food ? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) } : null;
-        if (item) plate.push({ ...item, ...(grams ? { grams: String(grams) } : {}), said, others });
-        else missing.push(words);
-      }
+      const { plate, missing } = plateFrom(await packets.spoken(text, usualNames(usual)), usual);
       setItems((current) => [...current, ...plate]);
       setUnmatched(missing);
       setSaying(false);
@@ -355,7 +360,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", reset)}
 
             {!!working && <Label muted>{working}</Label>}
-            {saying && <Busy.Provider value={busy || !!working}><SayFood names={[...recent.map((item) => item.food.name), ...foodWords]} find={findSpoken} close={() => setSaying(false)} /></Busy.Provider>}
+            {saying && <Busy.Provider value={busy || !!working}><Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
+              names={[...recent.map((item) => item.food.name), ...foodWords]} send={findSpoken} close={() => setSaying(false)} /></Busy.Provider>}
             {panel !== "quick" && !saying && <>
               {data.zepp?.spoken && !working && !busy && <Button secondary title="Say what you ate" action={() => setSaying(true)} />}
               {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => void scan()} />}

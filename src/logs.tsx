@@ -1,13 +1,14 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
-import { ActivityType, Snapshot, storage, localDate, Workout } from "./data";
-import { Button, Card, dayName, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
+import { ActivityType, HeardWorkout, packets, Snapshot, storage, localDate, Workout } from "./data";
+import { Button, Card, dayName, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { bodyweightMove, canMerge, oneSided, routeNote, setText, typedStart, volumeOf, workoutStats } from "./stats";
+import { bodyweightMove, canMerge, heardMeasures, heardSets, oneSided, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
 import { activityLine, effort } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
+import { Capture } from "./voice";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -103,13 +104,15 @@ export function Targets({ data, save }: Props) {
   );
 }
 
-type DraftSet = { repsRight?: string; reps: string; weight: string; setType: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number; period?: number };
+type DraftSet = {
+  /** Filled in from last time and not touched yet. */
+  suggested?: boolean; repsRight?: string; reps: string; weight: string; setType: "normal" | "warm_up" | "drop_set" | "failure"; workSeconds?: number; restSeconds?: number; period?: number };
 type DraftExercise = { name: string; sets: DraftSet[] };
 const empty = (): DraftExercise => ({ name: "", sets: [{ reps: "", weight: "", setType: "normal" }] });
-function createWorkoutSourceId() {
+export function createWorkoutSourceId() {
   return `fitnessbridge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
-const activityTitles: Record<ActivityType, string> = {
+export const activityTitles: Record<ActivityType, string> = {
   strength: "Strength training", running: "Running", hyrox: "HYROX", boxing: "Boxing",
   swimming: "Swimming", cycling: "Cycling", mma: "MMA", custom: "Custom activity",
 };
@@ -133,6 +136,15 @@ const groupExercises: Record<string, string[]> = {
   Calves: ["Standing calf raise", "Seated calf raise", "Leg press calf raise", "Single-leg calf raise", "Tibialis raise"],
   Abs: ["Plank", "Side plank", "Cable crunch", "Crunch", "Hanging leg raise", "Lying leg raise", "Russian twist", "Ab wheel rollout", "Mountain climber"],
 };
+/** Every exercise name known, the user's own first. */
+export const exerciseNames = (workouts: Workout[]) =>
+  [...new Set([...workouts.flatMap((workout) => (workout.exercises || []).map((exercise) => exercise.name)), ...Object.values(groupExercises).flat()])].slice(0, 300);
+/** The muscle groups these exercises train, and the push, pull or legs day they make up, if one does. */
+export function dayOf(names: string[]) {
+  const wanted = new Set(names.map((name) => name.toLowerCase()));
+  const groups = Object.keys(groupExercises).filter((group) => groupExercises[group].some((name) => wanted.has(name.toLowerCase())));
+  return { groups, day: groups.length ? ["Push", "Pull", "Legs"].find((day) => groups.every((group) => defaultGroups[day].includes(group))) : undefined };
+}
 type ActivityField = { key: string; title: string; number?: boolean; options?: string[] };
 function ChoiceScroll({ children }: React.PropsWithChildren) {
   return <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...row, paddingRight: 8 }}>{children}</ScrollView>;
@@ -188,8 +200,13 @@ const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
   ],
 };
 
-export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }: DatedProps & { scrollToTop: () => void }) {
+export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, hear, incoming, taken }: DatedProps & {
+  scrollToTop: () => void; hear: ReturnType<typeof packets>["hear"];
+  /** Handed over from the Coach to change before logging; "taken" is called once it is in the form. */
+  incoming?: HeardWorkout | null; taken?: () => void;
+}) {
   const c = React.useContext(Theme);
+  const fail = React.useContext(Fail);
   const [historyPageState, setHistoryPageState] = useState({ date, page: 0 });
   const setHistoryPage = (page: number) => setHistoryPageState({ date, page });
   const [activityType, setActivityType] = useState<ActivityType>("strength");
@@ -341,8 +358,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     const newMove = {
       name: exerciseName,
       sets: previous
-        ? previous.sets.map((set) => ({ reps: String(set.reps), ...(set.repsRight != null ? { repsRight: String(set.repsRight) } : {}), weight: String(set.weight), setType: set.setType || "normal" as const }))
-        : empty().sets.map((set) => ({ ...set, ...(data.zepp?.sides && oneSided(exerciseName) ? { repsRight: "" } : {}), ...(bodyweightMove(exerciseName) ? { weight: "0" } : {}) })),
+        ? previous.sets.map((set) => ({ suggested: true, reps: String(set.reps), ...(set.repsRight != null ? { repsRight: String(set.repsRight) } : {}), weight: String(set.weight), setType: set.setType || "normal" as const }))
+        : empty().sets.map((set) => ({ ...set, suggested: true, ...(data.zepp?.sides && oneSided(exerciseName) ? { repsRight: "" } : {}), ...(bodyweightMove(exerciseName) ? { weight: "0" } : {}) })),
     };
     setMoves([...moves, newMove]);
     setExpandedExercise(exerciseName);
@@ -356,9 +373,54 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   }
   function updateSet(index: number, setIndex: number, field: keyof DraftSet, value: string) {
     const move = moves[index];
-    change(index, { ...move, sets: move.sets.map((set, n) => n === setIndex ? { ...set, [field]: value } : set) });
+    change(index, { ...move, sets: move.sets.map((set, n) => n === setIndex ? { ...set, [field]: value, suggested: undefined } : set) });
   }
   const [statsNote, setStatsNote] = useState("");
+  /** Put a said or photographed workout into the form, next to anything already there. */
+  function fill(heard: HeardWorkout) {
+    const type = entered || running ? activityType : heard.activityType;
+    if (type !== heard.activityType && !(type === "strength" && heard.exercises.length))
+      throw new Error(`That sounds like ${activityTitles[heard.activityType].toLowerCase()}, but ${activityTitles[type].toLowerCase()} is open here. Save or discard it first.`);
+    const measures = heardMeasures(heard);
+    // A timed workout knows its own length.
+    if (running || timing) delete measures.durationMin;
+    const next = [...moves];
+    for (const exercise of heard.exercises) {
+      const at = next.findIndex((move) => move.name.toLowerCase() === exercise.name.toLowerCase());
+      if (at < 0) next.push({ name: exercise.name, sets: heardSets(exercise) });
+      else next[at] = { ...next[at], sets: [...next[at].sets.filter((set) => !set.suggested), ...heardSets(exercise)] };
+    }
+    const { day } = dayOf(heard.exercises.map((exercise) => exercise.name));
+    if (!moves.length && !running && editingWorkoutId === null && split === "3 Days Split" && day && day !== workoutDay) selectDay(day);
+    setActivityType(type);
+    setMoves(next);
+    setActivityData((current) => ({ ...current, ...Object.fromEntries(Object.entries(measures).map(([key, value]) => [key, String(value)])) }));
+    if (heard.startTime && !timing) setStartTime(heard.startTime);
+    if (!running) setManualOpen(true);
+    const blank = next.find((move) => move.sets.some((set) => !set.reps || !set.weight));
+    setExpandedExercise(blank?.name ?? null);
+    setStatsNote(blank ? "Fill in the empty boxes, and check the rest before saving." : "Check these before saving.");
+  }
+  async function hearWorkout(text: string, photos: string[]) {
+    const heard = await hear({ text, photos, exercises: exerciseNames(data.workouts), expect: "workout" });
+    if (heard.kind !== "workout") throw new Error("No workout was found. Try again.");
+    fill(heard.workout);
+    if (heard.daysAgo && !entered && !running) {
+      const day = new Date();
+      day.setDate(day.getDate() - heard.daysAgo);
+      setDate(localDate(day));
+    }
+  }
+  // The saved draft comes back first, so nothing in it is lost.
+  const waiting = React.useRef(incoming);
+  React.useEffect(() => {
+    const heard = waiting.current;
+    if (!draftLoaded || !heard) return;
+    waiting.current = null;
+    void Promise.resolve().then(() => {
+      try { fill(heard); taken?.(); } catch (e) { fail(e instanceof Error ? e.message : "That could not be added."); }
+    });
+  });
   function workoutStarted() {
     setStatsNote("");
     const today = localDate();
@@ -389,7 +451,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (moves.some((move) => move.sets.some((set) => set.period === period))) return;
     setMoves((current) => current.map((move, i) => i !== index ? move : {
       ...move,
-      sets: move.sets.map((set, n) => n === setIndex ? { ...set, period, workSeconds: now.periods[period].work } : set),
+      sets: move.sets.map((set, n) => n === setIndex ? { ...set, suggested: undefined, period, workSeconds: now.periods[period].work } : set),
     }));
   }
   function saveSession() {
@@ -404,11 +466,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
     if (!when) {
       // A start recorded by workout mode is used as it is, even if its end was never seen.
       const start = timing?.startedAt ? new Date(timing.startedAt) : typedStart(draftDate || date, startTime);
-      const minutes = Number(activityData.durationMin);
-      if (!start) throw new Error("Enter the start time, for example 18:30 or 6:30 pm.");
-      if (!(minutes > 0 && minutes <= 1440)) throw new Error("Enter how long the workout lasted, in minutes.");
-      if (start.getTime() > Date.now()) throw new Error("The start time is in the future. Check the date and am/pm.");
-      when = { startedAt: start.toISOString(), duration: minutes };
+      when = typedWhen(start, Number(activityData.durationMin));
     }
     if (!draftSourceId.current) {
       draftSourceId.current = createWorkoutSourceId();
@@ -454,6 +512,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       setExerciseSearch("");
       setExercisePickerOpen(false);
       setTiming(null);
+      setStatsNote("");
       setManualOpen(false);
       setMoreOpen(null);
       setView("history");
@@ -503,6 +562,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
   const filling = manualOpen || editingWorkoutId !== null || (!!timing && !running);
   const earlier = data.workouts.filter((workout) => workout.date < date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
   function cancelWorkoutEdit() {
+    setStatsNote("");
     setManualOpen(false);
     setMoreOpen(null);
     setEditingWorkoutId(null);
@@ -538,7 +598,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
       <Card title={running ? activityTitles[activityType] : editingWorkoutId === null ? "New workout" : "Edit workout"} wide>
         {!running && <ChoiceScroll>{activityTypes.map((type) => <Button key={type} title={activityTitles[type].replace(" training", "").replace(" activity", "")} secondary={activityType !== type} action={() => { if (type === activityType) return; setActivityType(type); if (!timing?.duration) setActivityData({}); }} />)}</ChoiceScroll>}
         {Platform.OS === "ios" && editingWorkoutId === null && (running || !filling) && <WorkoutControls activity={activityType} workout={live} onStart={workoutStarted} onEnd={workoutEnded} />}
-        {!running && !!statsNote && <Label muted>{statsNote}</Label>}
+        {!!statsNote && <Label muted>{statsNote}</Label>}
+        {data.zepp?.capture && draftLoaded && <Capture title="What did you do?" example={activityType === "strength" ? "bench press, 3 sets of 10 at 60 kilos, then 12 push-ups" : "ran 5 kilometres in 28 minutes at 6:30 this morning"}
+          action="Fill in the workout" names={exerciseNames(data.workouts)} photoTitle="Photograph the workout" photoHint="A notebook, a whiteboard, or the screen of a treadmill or bike. Up to 3 photos." send={hearWorkout} />}
         {!running && !!timing?.duration && <Label muted>Workout timed: {fmt(timing.duration)} min</Label>}
         {activityType === "strength" ? <>
           <Pressable accessibilityRole="button" onPress={() => setSetupOpen(!setupOpen)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between" }}>
@@ -589,7 +651,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop }
             const expanded = expandedExercise === move.name;
             return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpandedExercise(expanded ? null : move.name)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ") : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
+                <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ") : move.sets.every((set) => set.reps && set.weight && !set.suggested)
+                  ? move.sets.map((set) => setText({ reps: Number(set.reps), repsRight: set.repsRight ? Number(set.repsRight) : null, weight: Number(set.weight) }).replace(/ /g, "\u00a0")).join(" · ")
+                  : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
                 <Label muted>{expanded ? "⌃" : "⌄"}</Label>
               </Pressable>
               {expanded && <>

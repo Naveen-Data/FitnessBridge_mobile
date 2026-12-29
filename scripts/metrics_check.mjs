@@ -1,7 +1,8 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
 import { activityLine, bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
-import { facts, joinSpeech, per100, productCode } from "../src/foods.ts";
+import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
+import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
 
 assert.deepEqual(
   ["3017620422003", "3017620422004", "0123456789", "03017620422003", "\x1d0103017620422003172712311012", "(01)03017620422003", "https://id.example/01/03017620422003?17=271231", "https://example.com", "012345678905", "96385074"].map((text) => productCode(text)),
@@ -18,6 +19,17 @@ assert.deepEqual(
   [["", " two rotis"], ["two rotis", " and dal"], ["two rotis", "Two rotis and dal"], ["two rotis and dal", " dal"], ["two rotis", ""], ["dal", "dalia"]].map(([a, b]) => joinSpeech(a, b)),
   ["two rotis", "two rotis and dal", "Two rotis and dal", "two rotis and dal", "two rotis", "dal dalia"],
 );
+
+const heardFood = { said: "x", search: "x", grams: 80, usual: null, food: { name: "Roti", servingG: 40, nutrients: {} }, others: [] };
+const { plate, missing } = plateFrom([heardFood, { ...heardFood, usual: 0, grams: null }, { ...heardFood, food: null, search: "zorb" }], [{ food: { name: "Mine" }, grams: "55" }]);
+assert.deepEqual([plate.map((item) => [item.food.name, item.grams]), missing], [[["Roti", "80"], ["Mine", "55"]], ["zorb"]]);
+
+const heard = (name, reps, weight, repsRight) => heardSets({ name, sets: [{ reps, weight, setType: "normal", ...(repsRight === undefined ? {} : { repsRight }) }] })[0];
+assert.deepEqual([heard("Bench press", 10, null), heard("Push-up", 12, null), heard("Walking lunge", 10, 20), heard("Leg curl", 10, 20, 8)].map((set) => [set.reps, set.repsRight, set.weight]),
+  [["10", undefined, ""], ["12", undefined, "0"], ["10", "10", "20"], ["10", "8", "20"]]);
+assert.deepEqual(heardMeasures({ activityType: "swimming", measures: { distanceKm: 1.5, laps: 60 } }), { laps: 60, distanceM: 1500 });
+assert.throws(() => typedWhen(null, 30), /start time/);
+assert.throws(() => typedWhen(new Date(Date.now() + 60000), 30), /future/);
 
 // A straight 2.5 km: one point each 100 m, the first km at 40 s per point, then 30 s.
 const lat = (m) => 12 + m / 111195;

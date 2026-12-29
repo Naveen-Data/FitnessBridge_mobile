@@ -93,7 +93,7 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
@@ -227,11 +227,25 @@ export type PacketLabel = {
 };
 /** One food from a spoken sentence: a place in the usual foods sent along, or the closest food known. */
 export type SpokenFood = { said: string; search: string; grams: number | null; usual: number | null; food: NutritionFood | null; others: NutritionFood[] };
+/** A workout as said or photographed. Whatever was not given is null. */
+export type HeardWorkout = {
+  activityType: ActivityType; startTime: string | null; measures: Record<string, number>;
+  exercises: { name: string; sets: { reps: number | null; repsRight?: number; weight: number | null; setType: NonNullable<Exercise["sets"][number]["setType"]> }[] }[];
+};
+/** What a sentence or photos turned out to be. */
+export type Heard = { daysAgo: number } & (
+  | { kind: "food"; mealType: Snapshot["meals"][number]["mealType"] | null; foods: SpokenFood[] }
+  | { kind: "workout"; workout: HeardWorkout }
+  | { kind: "label" | "question" });
+type UsualFood = { name: string; servingG?: number; servingName?: string };
 export const packets = (config: () => Server) => ({
   find: (code: string) => request<{ sourceId: string; food: NutritionFood | null }>(config(), "nutrition/barcode/" + code),
   read: (photos: string[]) => request<PacketLabel>(config(), "nutrition/label", { photos }),
-  spoken: (text: string, usual: { name: string; servingG?: number; servingName?: string }[]) =>
+  spoken: (text: string, usual: UsualFood[]) =>
     request<{ foods: SpokenFood[] }>(config(), "nutrition/spoken", { text, usual }).then((reply) => reply.foods),
+  /** Work out what was said or photographed. Nothing is saved. */
+  hear: (entry: { text: string; photos: string[]; exercises: string[]; usual?: UsualFood[]; expect?: "workout" }) =>
+    request<Heard>(config(), "capture", { ...entry, text: entry.text.slice(0, 1000), timeZone: zone() }),
 });
 
 export async function load(config: Server): Promise<Snapshot> {

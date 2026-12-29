@@ -1,4 +1,5 @@
 import type { WorkoutStatus } from "../health";
+import type { HeardWorkout } from "./data";
 
 const minutesPerKm = (seconds: number) => Math.floor(seconds / 60) + ":" + String(Math.round(seconds) % 60).padStart(2, "0");
 
@@ -39,6 +40,28 @@ export function typedStart(day: string, text: string) {
   if (half) hour = (hour % 12) + (half === "p" ? 12 : 0);
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date, hour, minute);
+}
+
+/** When a hand-entered workout was, or an explanation of what is missing. */
+export function typedWhen(start: Date | null, minutes: number) {
+  if (!start) throw new Error("Enter the start time, for example 18:30 or 6:30 pm.");
+  if (!(minutes > 0 && minutes <= 1440)) throw new Error("Enter how long the workout lasted, in minutes.");
+  if (start.getTime() > Date.now()) throw new Error("The start time is in the future. Check the date and am/pm.");
+  return { startedAt: start.toISOString(), duration: minutes };
+}
+
+/** Said or photographed sets as form text. What was not given stays blank, except the zero of a bodyweight move. */
+export const heardSets = ({ name, sets }: HeardWorkout["exercises"][number]) => sets.map((set) => {
+  const text = (value: number | null | undefined) => (value == null ? "" : String(value));
+  // One-sided moves count each side, so one number means both.
+  const right = set.repsRight ?? (oneSided(name) ? set.reps : undefined);
+  return { reps: text(set.reps), ...(right !== undefined ? { repsRight: text(right) } : {}), weight: text(set.weight ?? (bodyweightMove(name) ? 0 : null)), setType: set.setType };
+});
+
+/** Said or photographed values under the names the activity's boxes use. */
+export function heardMeasures({ activityType, measures: { distanceKm, ...rest } }: HeardWorkout): Record<string, number> {
+  if (!distanceKm) return rest;
+  return ["swimming", "hyrox"].includes(activityType) ? { ...rest, distanceM: Math.round(distanceKm * 1000) } : { ...rest, distanceKm };
 }
 
 /** Why some figures are blank after a GPS workout, or nothing. */

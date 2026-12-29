@@ -1,4 +1,4 @@
-import type { NutritionFood, Snapshot } from "./data";
+import type { NutritionFood, Snapshot, SpokenFood } from "./data";
 
 export type Meal = Snapshot["meals"][number];
 export type MealType = "breakfast" | "lunch" | "snack" | "dinner";
@@ -63,6 +63,28 @@ export function recentFoods(meals: Meal[], limit = 8): PlateItem[] {
   }
   return [...seen.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last)).slice(0, limit).map((entry) => entry.item);
 }
+
+/** The user's foods as sent along with a sentence. */
+export const usualNames = (usual: PlateItem[]) =>
+  usual.map(({ food, servingG, servingName }) => ({ name: food.name.slice(0, 120), ...(servingG ? { servingG, servingName } : {}) }));
+
+/** Foods found for a sentence or photo as plate items, and the words nothing was found for. */
+export function plateFrom(found: SpokenFood[], usual: PlateItem[]) {
+  const plate: PlateItem[] = [], missing: string[] = [];
+  for (const { said, search, grams, usual: known, food, others } of found) {
+    const item = known != null && usual[known] ? usual[known]
+      : food ? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) } : null;
+    if (item) plate.push({ ...item, ...(grams ? { grams: String(grams) } : {}), said, others });
+    else missing.push(search);
+  }
+  return { plate, missing };
+}
+
+const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
+/** The name a meal gets when none is typed. */
+export const mealName = (items: PlateItem[], meals: Meal[], date: string, type: MealType) =>
+  items.length === 1 ? items[0].food.name
+    : capital(type) + " #" + (meals.filter((meal) => meal.date === date && (meal.mealType || "snack") === type).length + 1);
 
 /** The latest earlier meal of this type, to log again. */
 export const lastMeal = (meals: Meal[], type: MealType) =>
