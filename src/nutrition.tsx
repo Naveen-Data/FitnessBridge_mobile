@@ -6,7 +6,7 @@ import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Photos, Scanner, systemScan } from "./scan";
 import { Say } from "./voice";
-import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
+import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme, Waiting } from "./ui";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
   /** Handed over from the Coach: foods to change before logging, or photos of a packet. */
@@ -316,7 +316,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             <FoodSummary data={data} date={date} />
             {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
           </Card>
-          <Card title={editing ? "Edit meal" : "Add food"} wide>
+          <Card title={editing ? "Edit meal" : "Add food"} wide><Busy.Provider value={busy || !!working}>
             <Segmented value={mealType} set={setMealType} options={mealTypes.map((type) => [type, cap(type)] as const)} />
 
             {items.map((item, index) => <View key={item.food.provider + ":" + item.food.sourceId + ":" + index} style={{ gap: 7, paddingBottom: 10, borderBottomWidth: 1, borderColor: c.border }}>
@@ -359,16 +359,16 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             </>}
             {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", reset)}
 
-            {!!working && <Label muted>{working}</Label>}
-            {saying && <Busy.Provider value={busy || !!working}><Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
-              names={[...recent.map((item) => item.food.name), ...foodWords]} send={findSpoken} close={() => setSaying(false)} /></Busy.Provider>}
+            {(panel !== "custom" || saying) && <Waiting text={working} />}
+            {saying && <Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
+              names={[...recent.map((item) => item.food.name), ...foodWords]} send={findSpoken} close={() => setSaying(false)} />}
             {panel !== "quick" && !saying && <>
-              {data.zepp?.spoken && !working && !busy && <Button secondary title="Say what you ate" action={() => setSaying(true)} />}
-              {data.zepp?.barcodes && !working && !busy && <Button secondary title="Scan a packet" action={() => void scan()} />}
-              {data.zepp?.barcodes && !working && !packet && !items.length && link("Type the barcode number", () => setCamera("code"))}
-              {packet?.food && !working && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
-              {packet?.food && !working && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); void scan(); })}
-              {packet?.food && data.zepp?.ai && !working && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
+              {data.zepp?.spoken && <Button secondary title="Say what you ate" action={() => setSaying(true)} />}
+              {data.zepp?.barcodes && <Button secondary title="Scan a packet" action={() => void scan()} />}
+              {data.zepp?.barcodes && !packet && !items.length && link("Type the barcode number", () => setCamera("code"))}
+              {packet?.food && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
+              {packet?.food && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); void scan(); })}
+              {packet?.food && data.zepp?.ai && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
               <Field title="Search foods" hideTitle value={query} set={setQuery} placeholder="Search roti, oats, or a brand" />
               {!!status && <Label muted>{status}</Label>}
               {results.map((food) => foodRow(
@@ -389,10 +389,11 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               </View>
             </>}
 
-            {panel === "custom" && !working && <View style={{ gap: 9 }}>
+            {panel === "custom" && <View style={{ gap: 9 }}>
               {packet && !packet.food && !warnings.length && <Label>This packet is new. {data.zepp?.ai ? "Photograph its label, or fill it in" : "Fill it in"} once, and the next scan will find it.</Label>}
               {data.zepp?.ai && <Button secondary title={shots.length ? "Add or change photos" : "Photograph the label"} action={() => setCamera("label")} />}
               <Photos photos={shots} />
+              {!saying && <Waiting text={working} />}
               {warnings.map((text) => <Label key={text} bold size={13}>{text}</Label>)}
               <Field title="Food name" value={values.name || ""} set={(value) => setValues({ ...values, name: value })} placeholder="Homemade paneer" />
               <Field title="Portion size (g)" placeholder="Empty means per 100 g" number value={values.servingG || ""} set={(value) => setValues({ ...values, servingG: value })} />
@@ -420,7 +421,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               <Button title={editing ? "Save changes" : "Log " + mealType} action={logQuick} />
               {!editing && link("Back to food search", () => { setValues({}); setPanel(null); })}
             </View>}
-          </Card>
+          </Busy.Provider></Card>
           <Card title="Food log" wide>
             {!list.length && <Label muted>Nothing logged yet.</Label>}
             {mealTypes.map((type) => {

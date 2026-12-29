@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 /** Fixed colour per measurement, so it looks the same on every screen. */
@@ -274,10 +274,17 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
     })}
   </View>;
 }
+/** Says what is being waited for. What it was started from stays on screen around it. */
+export function Waiting({ text }: { text: string }) {
+  const c = useContext(Theme);
+  return text ? <View accessibilityLiveRegion="polite" style={{ ...row, backgroundColor: c.fill, borderRadius: 12, padding: 12 }}>
+    <ActivityIndicator color={c.accent} /><View style={{ flex: 1 }}><Label size={14}>{text}</Label></View>
+  </View> : null;
+}
 /** A quiet text button. */
 export function Link({ title, action }: { title: string; action: () => void }) {
-  const c = useContext(Theme);
-  return <Pressable accessibilityRole="button" hitSlop={8} onPress={action} style={{ paddingVertical: 6 }}><Label bold color={c.accent}>{title}</Label></Pressable>;
+  const c = useContext(Theme), busy = useContext(Busy);
+  return <Pressable accessibilityRole="button" hitSlop={8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}><Label bold color={c.accent}>{title}</Label></Pressable>;
 }
 export function Dot({ hue }: { hue: Hue }) {
   const c = useContext(Theme);
