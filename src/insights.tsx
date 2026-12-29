@@ -415,7 +415,7 @@ export function Today({
     <>
       <DatePicker value={date} set={setDate} />
       <View style={grid}><Card>
-        <View style={{ ...row, justifyContent: "space-between" }}>{title("Food")}<Link title="Log food" action={() => open("Nutrition")} /></View>
+        <View style={{ ...row, justifyContent: "space-between" }}>{title("Food")}<Link icon="Plus" title="Log food" action={() => open("Nutrition")} /></View>
         <FoodSummary data={data} date={date} />
       </Card></View>
       {title("Body")}

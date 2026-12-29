@@ -33,7 +33,7 @@ export function RouteMap({ workout }: { workout: Workout }) {
   return <>
     {uri ? <>
       <Image source={{ uri }} style={{ width: "100%", aspectRatio: 9 / 16, borderRadius: 14 }} />
-      <Button title="Share" action={() => void Share.share({ url: uri })} />
+      <Button icon="Share" title="Share" action={() => void Share.share({ url: uri })} />
     </> : <Button title="Show route map" secondary action={() => void show()} />}
     {!!message && <Label muted>{message}</Label>}
   </>;

@@ -92,7 +92,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
       <Button title="Start workout" action={() => void start()} />
       <View style={{ ...row, justifyContent: "space-between" }}>
         <View style={{ flex: 1 }}><Label size={13} muted>Break at {limits.high || 0} bpm, back at {limits.low || 0} · GPS {limits.gps ? "on" : "off"}</Label></View>
-        <Link title={alertsOpen ? "Done" : "Change"} action={() => setAlertsOpen(!alertsOpen)} />
+        <Link icon={alertsOpen ? "Check" : "Edit"} title={alertsOpen ? "Done" : "Change"} action={() => setAlertsOpen(!alertsOpen)} />
       </View>
       {alertsOpen && <>
         <View style={{ ...row, alignItems: "flex-start" }}>
