@@ -221,6 +221,7 @@ export type PacketLabel = {
   name: string; brand: string | null; per: "100" | "serving"; servingG: number | null; warnings: string[];
   /** Older servers do not read it. */
   barcode?: string | null;
+  micronutrients?: Record<string, number>;
   calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null;
 };
 export const packets = (config: () => Server) => ({

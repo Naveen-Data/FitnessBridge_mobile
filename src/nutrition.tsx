@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { NutritionFood, packets, Snapshot } from "./data";
-import { brandText, kcalOf, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, per100, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
+import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, MealType, mealTypeAt, mealTypes, microLabel, microParts, per100, PlateItem, portionOf, recentFoods, step, toItem } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Photos, Scanner, systemScan } from "./scan";
@@ -12,6 +12,29 @@ const cap = (word: string) => word[0].toUpperCase() + word.slice(1);
 const macroKeys = [["calories", "Calories (kcal)"], ["protein", "Protein (g)"], ["carbs", "Carbs (g)"], ["fat", "Fat (g)"], ["fiber", "Fiber (g)"]] as const;
 const optional = (value?: string) => (value?.trim() ? numeric(value) : null);
 const wrap = { ...row, flexWrap: "wrap" } as const;
+
+const amountText = (value: number | null) => (value != null && value > 0 && value < 1 ? String(Number(value.toFixed(2))) : fmt(value));
+
+/** All that is known about one food, per 100 g and in the amount eaten. */
+function FoodFacts({ food, grams }: { food: NutritionFood; grams: number }) {
+  const c = React.useContext(Theme);
+  const code = food.sourceId.startsWith("barcode:") ? food.sourceId.slice(8) : food.provider === "open_food_facts" ? food.sourceId : "";
+  const about = [
+    brandText(food.brand), food.servingG && food.servingG !== 100 ? `Serving ${fmt(food.servingG)} g` : "", code ? "Barcode " + code : "",
+    "Source: " + ({ custom: "your foods", open_food_facts: "Open Food Facts", usda: "USDA", indb: "Indian food database" }[food.provider] ?? food.provider),
+  ].filter(Boolean).join(" · ");
+  const cells = (name: string, per100g: string, amount: string, part = false, head = false) =>
+    <View key={name} accessible style={{ flexDirection: "row", paddingVertical: 6, borderBottomWidth: 1, borderColor: c.border }}>
+      <View style={{ flex: 1.3 }}><View style={{ paddingLeft: part ? 14 : 0 }}><Label size={13} muted={head || part} bold={!head && !part}>{name}</Label></View></View>
+      {[per100g, amount].map((text, index) => <View key={index} style={{ flex: 1, alignItems: "flex-end" }}><Label size={13} muted={head || !index} line>{text}</Label></View>)}
+    </View>;
+  return <View style={{ backgroundColor: c.soft, borderRadius: 12, padding: 12 }}>
+    {cells("", "Per 100 g", grams > 0 ? `In ${fmt(grams)} g` : "Your amount", false, true)}
+    {facts(food.nutrients, grams).map(({ name, unit, part, per100: value, amount }) =>
+      cells(name, value == null ? "not listed" : `${amountText(value)} ${unit}`, amount == null ? "—" : `${amountText(amount)} ${unit}`, part))}
+    <View style={{ paddingTop: 8 }}><Label muted size={12}>{about}</Label></View>
+  </View>;
+}
 
 export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
@@ -35,8 +58,11 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [portionName, setPortionName] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ text: string; results: NutritionFood[]; error: string }>({ text: "", results: [], error: "" });
+  const [more, setMore] = useState(false);
   const [allRecent, setAllRecent] = useState(false);
   const [openMeal, setOpenMeal] = useState<number | null>(null);
+  /** The food whose nutrients are open: its place on the plate, or its meal and place there. */
+  const [factsFor, setFactsFor] = useState("");
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [weight, setWeight] = useState("");
 
@@ -72,10 +98,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const total = items.reduce((sum, item) => sum + (kcalOf(item) ?? 0), 0);
   const defaultName = items.length === 1 ? items[0].food.name : cap(mealType) + " #" + (list.filter((meal) => (meal.mealType || "snack") === mealType).length + 1);
 
-  const clearLabel = () => { setWarnings([]); setShots([]); };
+  const clearLabel = () => { setWarnings([]); setShots([]); setMore(false); };
   function reset() {
     setItems([]); setName(""); setNote(""); setDetails(false); setEditing(null);
-    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setPacket(null); clearLabel();
+    setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setFactsFor(""); setPacket(null); clearLabel();
     setMealType(mealTypeAt(new Date().getHours()));
   }
   function add(item: PlateItem) {
@@ -113,15 +139,19 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     });
   }
   /** Take the latest helping of this food off the plate. */
-  const unplate = (food: NutritionFood) => setItems((current) => {
-    const last = current.map((item) => item.food.sourceId).lastIndexOf(food.sourceId);
-    return current.filter((_, index) => index !== last);
-  });
+  const unplate = (food: NutritionFood) => {
+    setFactsFor("");
+    setItems((current) => {
+      const last = current.map((item) => item.food.sourceId).lastIndexOf(food.sourceId);
+      return current.filter((_, index) => index !== last);
+    });
+  };
   /** A packet or a recipe usually gives values per portion, so convert them to per 100 g. */
   function createFood(log: boolean) {
     const size = optional(values.servingG);
     const value = (key: string) => per100(optional(values[key]), size, values.per);
-    const profile = { caloriesKcal: value("calories"), proteinG: value("protein"), carbsG: value("carbs"), fatG: value("fat"), fiberG: value("fiber"), micronutrients: {} };
+    const profile = { caloriesKcal: value("calories"), proteinG: value("protein"), carbsG: value("carbs"), fatG: value("fat"), fiberG: value("fiber"),
+      micronutrients: Object.fromEntries(labelMicros.flatMap((key) => { const amount = value(key); return amount == null ? [] : [[key, amount]]; })) };
     const title = (values.name || "").trim();
     const brand = (values.brand || "").trim() || null, barcode = (values.barcode || "").replace(/\s/g, "");
     const sourceId = barcode ? "barcode:" + barcode.replace(/^0+/, "") : title.toLowerCase();
@@ -156,8 +186,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setPacket({ code, sourceId, food });
       if (food) {
         setPanel(null);
-        add(recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId)
-          ?? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) });
+        // The amount used last time, with the values as they are known now.
+        add({ grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food),
+          ...recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId), food });
       } else {
         setValues({ barcode: code });
         setPanel("custom");
@@ -174,14 +205,16 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     setPanel("custom");
     setWorking("Reading the label… this can take half a minute.");
     try {
-      const { warnings: notes, name: title, brand, per, servingG, barcode, ...macros } = await packets.read(photos);
+      const { warnings: notes, name: title, brand, per, servingG, barcode, micronutrients, ...macros } = await packets.read(photos);
       const text = (value: number | null) => (value == null ? "" : String(value));
       setValues({
         name: title, brand: brand || "", per, servingG: text(servingG),
         // The photo's number beats one left in the form, which may be from the packet before.
         barcode: packet?.code || barcode || values.barcode || "",
         ...Object.fromEntries(macroKeys.map(([key]) => [key, text(macros[key])])),
+        ...Object.fromEntries(labelMicros.map((key) => [key, text(micronutrients?.[key] ?? null)])),
       });
+      setMore(Object.keys(micronutrients || {}).length > 0);
       setWarnings(["Check these against the packet before saving.", ...notes]);
     } catch (e) {
       fail(e instanceof Error ? e.message : "The label could not be read.");
@@ -204,6 +237,12 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     scrollToTop();
   }
 
+  /** Tapping a food opens or closes everything known about it. */
+  const factsToggle = (key: string, children: React.ReactNode) =>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: factsFor === key }} onPress={() => setFactsFor(factsFor === key ? "" : key)}>
+      {children}
+      <Label bold size={12} color={c.accent}>{factsFor === key ? "Hide nutrients" : "All nutrients"}</Label>
+    </Pressable>;
   const link = (label: string, action: () => void) =>
     <Link title={label} action={action} />;
   const foodRow = (item: PlateItem, detail: string) =>
@@ -228,15 +267,16 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
 
             {items.map((item, index) => <View key={item.food.provider + ":" + item.food.sourceId + ":" + index} style={{ gap: 7, paddingBottom: 10, borderBottomWidth: 1, borderColor: c.border }}>
               <View style={{ ...row, justifyContent: "space-between" }}>
-                <View style={{ flex: 1 }}><Label bold>{item.food.name}</Label>
-                  <Label muted size={12}>{kcalOf(item) == null ? "calories unknown" : fmt(Math.round(kcalOf(item)!)) + " kcal"}{item.servingG ? ` · ${fmt(Number(item.grams) / item.servingG)} × ${item.servingName} (${fmt(item.servingG)} g)` : ""}</Label></View>
-                {link("Remove", () => { setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); })}
+                <View style={{ flex: 1 }}>{factsToggle("plate:" + index, <><Label bold>{item.food.name}</Label>
+                  <Label muted size={12}>{kcalOf(item) == null ? "calories unknown" : fmt(Math.round(kcalOf(item)!)) + " kcal"}{item.servingG ? ` · ${fmt(Number(item.grams) / item.servingG)} × ${item.servingName} (${fmt(item.servingG)} g)` : ""}</Label></>)}</View>
+                {link("Remove", () => { setFactsFor(""); setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); })}
               </View>
               <View style={{ ...row, alignItems: "flex-end" }}>
                 <Button secondary title="−" action={() => change(index, { grams: step(item, -1) })} />
                 <Field title="Grams" number value={item.grams} set={(grams) => change(index, { grams })} />
                 <Button secondary title="+" action={() => change(index, { grams: step(item, 1) })} />
               </View>
+              {factsFor === "plate:" + index && <FoodFacts food={item.food} grams={Number(item.grams)} />}
               {!!data.zepp?.portions && (portionFor === index
                 ? <View style={{ ...row, alignItems: "flex-end" }}>
                     <Field title={`Call ${item.grams || 0} g one…`} value={portionName} set={setPortionName} placeholder="roti, bowl, scoop" />
@@ -299,6 +339,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={(per) => setValues({ ...values, per })} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
               <Label muted size={12}>Enter the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>
               {macroKeys.map(([key, title]) => <Field key={key} title={title} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />)}
+              {more ? labelMicros.map((key) => {
+                const { name: title, unit } = microParts(key);
+                return <Field key={key} title={`${title} (${unit})`} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />;
+              }) : link("Add sugar, saturated fat, sodium…", () => setMore(true))}
               <Button title="Save and add to meal" action={() => createFood(true)} />
               <Button secondary title="Save only, don't log" action={() => createFood(false)} />
             </View>}
@@ -323,7 +367,14 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                     <Label muted size={12}>{meal.calories == null ? "calories unknown" : fmt(Math.round(meal.calories)) + " kcal"}{meal.protein == null ? "" : " · " + fmt(meal.protein) + " g protein"}</Label>
                   </Pressable>
                   {openMeal === meal.id && <View style={{ gap: 6, paddingBottom: 10 }}>
-                    {meal.ingredients?.map((ingredient, index) => <Label key={index} size={12}>{ingredient.name} · {ingredient.servingG ? fmt(ingredient.quantity / ingredient.servingG) + " × " + ingredient.servingName : fmt(ingredient.quantity) + " g"}</Label>)}
+                    {meal.ingredients?.map((ingredient, index) => {
+                      const key = `meal:${meal.id}:${index}`;
+                      const text = <Label size={13}>{ingredient.name} · {ingredient.servingG ? fmt(ingredient.quantity / ingredient.servingG) + " × " + ingredient.servingName : fmt(ingredient.quantity) + " g"}</Label>;
+                      return <View key={index} style={{ gap: 6 }}>
+                        {ingredient.nutrientsPer100g ? factsToggle(key, text) : text}
+                        {factsFor === key && <FoodFacts food={toItem(ingredient).food} grams={ingredient.quantity} />}
+                      </View>;
+                    })}
                     <Label muted size={12}>Carbs {fmt(meal.carbs)} g · Fat {fmt(meal.fat)} g · Fiber {fmt(meal.fiber)} g</Label>
                     {Object.entries(meal.micronutrients || {}).map(([key, value]) => <Label key={key} muted size={12}>{microLabel(key, fmt(value))}</Label>)}
                     {!!meal.notes && <Label muted size={12}>Note: {meal.notes}</Label>}
