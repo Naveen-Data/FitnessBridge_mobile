@@ -18,6 +18,8 @@ module.exports = ({ config }) => ({
       NSLocationWhenInUseUsageDescription: 'Record the route of your outdoor workouts.',
       NSLocationAlwaysAndWhenInUseUsageDescription: 'Record your route when a workout is started by Siri with the screen locked.',
       NSCameraUsageDescription: 'Scan barcodes and nutrition labels on food packets.',
+      NSMicrophoneUsageDescription: 'Hear the foods you say, to log them.',
+      NSSpeechRecognitionUsageDescription: 'Turn the foods you say into text, to log them.',
       NSMotionUsageDescription: 'Measure elevation gain during outdoor workouts.',
       NSBluetoothAlwaysUsageDescription: 'Connect to your Helio Strap to receive live heart-rate measurements.',
       NSBluetoothPeripheralUsageDescription: 'Connect to your Helio Strap to receive live heart-rate measurements.',

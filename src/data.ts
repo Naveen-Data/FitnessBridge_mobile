@@ -93,7 +93,7 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
@@ -224,9 +224,13 @@ export type PacketLabel = {
   micronutrients?: Record<string, number>;
   calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null;
 };
+/** One food from a spoken sentence: a place in the usual foods sent along, or the closest food known. */
+export type SpokenFood = { said: string; search: string; grams: number | null; usual: number | null; food: NutritionFood | null; others: NutritionFood[] };
 export const packets = (config: () => Server) => ({
   find: (code: string) => request<{ sourceId: string; food: NutritionFood | null }>(config(), "nutrition/barcode/" + code),
   read: (photos: string[]) => request<PacketLabel>(config(), "nutrition/label", { photos }),
+  spoken: (text: string, usual: { name: string; servingG?: number; servingName?: string }[]) =>
+    request<{ foods: SpokenFood[] }>(config(), "nutrition/spoken", { text, usual }).then((reply) => reply.foods),
 });
 
 export async function load(config: Server): Promise<Snapshot> {
