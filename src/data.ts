@@ -222,6 +222,7 @@ export type PacketLabel = {
   /** Older servers do not read it. */
   barcode?: string | null;
   micronutrients?: Record<string, number>;
+  servingName?: string | null;
   calories: number | null; protein: number | null; carbs: number | null; fat: number | null; fiber: number | null;
 };
 /** One food from a spoken sentence: a place in the usual foods sent along, or the closest food known. */
