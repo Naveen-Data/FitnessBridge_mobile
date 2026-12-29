@@ -110,7 +110,7 @@ To restore HealthKit, repeat these commands without `HEALTHKIT_DISABLED=1` and c
 1. Choose the server origin for your device. For a local browser use `http://127.0.0.1:8000`. On an iPhone, use the Mac's Wi-Fi IPv4 address, such as `http://192.168.1.25:8000`. Find it in Wi-Fi settings or run `ipconfig getifaddr en0` on the Mac. For a hosted server use its HTTPS origin.
 2. Open the origin with `/health` appended in the device browser and check for the success response.
 3. In FitnessBridge, open **Settings → Server**. Enter the origin alone in **Server URL**, paste the **API token** and tap **Save and connect**. Use **Edit connection** to change servers. The iPhone keeps them in its Keychain and leaves them out of phone backups, so enter them again on a new phone.
-4. Fill in **Body & goals** in Settings and log your weight under **Nutrition → Trends**. The server then works out daily calories, protein, carbs and fat. Each workout adds what it burned to that day.
+4. Fill in **Body & goals** in Settings and log your weight under **Nutrition → Trends**. The server then works out daily calories, protein, carbs and fat. Each workout adds what it burned to that day, with strength sessions capped because bands read lifting high.
 
 ## Log food
 
