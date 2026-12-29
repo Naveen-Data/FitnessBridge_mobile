@@ -2,8 +2,8 @@ import { ExpoSpeechRecognitionModule as Speech, useSpeechRecognitionEvent } from
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { joinSpeech } from "./foods";
-import { Scanner } from "./scan";
-import { Busy, Button, Fail, Field, Label, Link, row } from "./ui";
+import { Photos, Scanner } from "./scan";
+import { Busy, Button, Fail, Field, Label, Link, row, Waiting } from "./ui";
 
 const canListen = () => { try { return Speech.isRecognitionAvailable(); } catch { return false; } };
 /** Hand the sound back, so music paused for listening plays on. */
@@ -101,9 +101,9 @@ export function Say({ title, example, action, names, send: use, close }: {
             if (text.trim().length < 2) throw new Error("Say it or type it first.");
             void use(text.trim());
           }} />}
-      <View style={row}>
-        {!listening && canListen() && <Link title="Speak again" action={() => void listen()} />}
-        <Link title="Cancel" action={close} />
+      <View style={{ ...row, gap: 22 }}>
+        {!listening && canListen() && <Link icon="Mic" title="Speak again" action={() => void listen()} />}
+        <Link icon="Close" title="Cancel" action={close} />
       </View>
     </View>
   );
@@ -134,12 +134,15 @@ export function Capture({ photoTitle, photoHint, send, ...say }: CaptureProps) {
     }
   }
   return <>
-    {!!working && <Label muted>{working}</Label>}
-    {open === "say" && <Busy.Provider value={busy || !!working}><Say {...say} send={(text) => use(text, [])} close={() => setOpen(null)} /></Busy.Provider>}
-    {open !== "say" && !working && <View style={{ ...row, alignItems: "stretch" }}>
-      <View style={{ flex: 1 }}><Button secondary title="Speak" action={() => setOpen("say")} /></View>
-      <View style={{ flex: 1 }}><Button secondary title={shots.length ? "Photos again" : "Take photo"} action={() => setOpen("photo")} /></View>
-    </View>}
+    <Photos photos={shots} />
+    <Waiting text={working} />
+    <Busy.Provider value={busy || !!working}>
+      {open === "say" ? <Say {...say} send={(text) => use(text, [])} close={() => setOpen(null)} />
+        : <View style={{ ...row, alignItems: "stretch" }}>
+          <View style={{ flex: 1 }}><Button secondary icon="Mic" title="Speak" action={() => setOpen("say")} /></View>
+          <View style={{ flex: 1 }}><Button secondary icon="Camera" title={shots.length && !working ? "Photos again" : "Take photo"} action={() => setOpen("photo")} /></View>
+        </View>}
+    </Busy.Provider>
     {open === "photo" && <Scanner mode="label" title={photoTitle} hint={photoHint} onCode={() => undefined} onPhotos={(photos) => void use("", photos)} taken={shots} close={() => setOpen(null)} />}
   </>;
 }

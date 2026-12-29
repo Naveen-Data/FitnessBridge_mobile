@@ -75,7 +75,7 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
     <Bar title="Distance" text={`${fmt(current.km)} / ${targets.km || 0} km`} share={Number(targets.km) ? current.km / Number(targets.km) : 0} hue="steps" />
     <View style={{ ...row, justifyContent: "space-between" }}>
       <Label size={13} muted>{weeks} {weeks === 1 ? "week" : "weeks"} in a row on target</Label>
-      <Link title={editing ? "Done" : "Edit targets"} action={() => setEditing(!editing)} />
+      <Link icon={editing ? "Check" : "Edit"} title={editing ? "Done" : "Edit targets"} action={() => setEditing(!editing)} />
     </View>
     {editing && <View style={{ ...row, alignItems: "flex-start" }}>
       <View style={{ flex: 1 }}><Field title="Sessions" number value={targets.sessions} set={(sessions) => change({ ...targets, sessions })} /></View>
@@ -107,7 +107,7 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
     {!!message && <Label muted>{message}</Label>}
     {!!heatmap && <>
       <Image source={{ uri: heatmap }} style={{ width: "100%", aspectRatio: 9 / 16, borderRadius: 14 }} />
-      <Button title="Share" action={() => void Share.share({ url: heatmap })} />
+      <Button icon="Share" title="Share" action={() => void Share.share({ url: heatmap })} />
     </>}
   </Card></>;
 }

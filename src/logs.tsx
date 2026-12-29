@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { ActivityType, HeardWorkout, packets, Snapshot, storage, localDate, Workout } from "./data";
-import { Button, Card, dayName, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme } from "./ui";
+import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
@@ -62,7 +62,7 @@ export function Targets({ data, save }: Props) {
         <Label bold>{goalTypes.find(([value]) => value === saved)?.[1]}{targetWeight ? " · goal " + fmt(targetWeight) + " kg" : ""}</Label>
         <Label muted>{[heightCm && fmt(heightCm) + " cm", age && age + " years", savedSex && (savedSex === "male" ? "Male" : "Female")].filter(Boolean).join(" · ") || "Height, age and sex not filled in"}</Label>
         {intake}
-        <Button secondary title="Edit" action={edit} />
+        <Button secondary icon="Edit" title="Edit" action={edit} />
       </Card>
     );
   }
@@ -604,7 +604,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
         {!running && !!timing?.duration && <Label muted>Workout timed: {fmt(timing.duration)} min</Label>}
         {activityType === "strength" ? <>
           <Pressable accessibilityRole="button" onPress={() => setSetupOpen(!setupOpen)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between" }}>
-            <View style={{ flex: 1 }}><Label bold>{split} · {workoutDay || "Choose day"}</Label><Label size={12} muted>{muscleGroups.join(", ") || "Choose muscle groups"}</Label></View><Label muted>{setupOpen ? "Done" : "Edit"}</Label>
+            <View style={{ flex: 1 }}><Label bold>{split} · {workoutDay || "Choose day"}</Label><Label size={12} muted>{muscleGroups.join(", ") || "Choose muscle groups"}</Label></View><Icon name={setupOpen ? "Check" : "Edit"} color={c.muted} />
           </Pressable>
           {setupOpen && <View style={{ gap: 10, padding: 11, borderRadius: 12, backgroundColor: c.fill }}>
             <Label bold>Training split</Label>
@@ -625,7 +625,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           <View style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
             <View style={{ ...row, justifyContent: "space-between" }}>
               <Label bold>Exercises{moves.length ? " · " + moves.length : ""}</Label>
-              <Link title={exercisePickerOpen ? "Close" : "+ Add exercise"} action={() => { setExercisePickerOpen(!exercisePickerOpen); setExerciseSearch(""); }} />
+              <Link icon={exercisePickerOpen ? "Close" : "Plus"} title={exercisePickerOpen ? "Close" : "Add exercise"} action={() => { setExercisePickerOpen(!exercisePickerOpen); setExerciseSearch(""); }} />
             </View>
             {exercisePickerOpen && <View style={{ gap: 9 }}>
               <Field title="Search exercises" value={exerciseSearch} set={setExerciseSearch} placeholder="Type an exercise name" />
@@ -654,7 +654,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                 <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ") : move.sets.every((set) => set.reps && set.weight && !set.suggested)
                   ? move.sets.map((set) => setText({ reps: Number(set.reps), repsRight: set.repsRight ? Number(set.repsRight) : null, weight: Number(set.weight) }).replace(/ /g, "\u00a0")).join(" · ")
                   : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
-                <Label muted>{expanded ? "⌃" : "⌄"}</Label>
+                <Icon name={expanded ? "Up" : "Down"} color={c.muted} />
               </Pressable>
               {expanded && <>
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 7 }}>
@@ -672,14 +672,14 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
               </View>)}
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <Link title="+ Add set" action={() => change(index, { ...move, sets: [...move.sets, (({ reps, repsRight, weight, setType }) => ({ reps, ...(repsRight !== undefined ? { repsRight } : {}), weight, setType }))(move.sets[move.sets.length - 1])] })} />
-                <Link title={moreOpen === index ? "Fewer options" : "More options"} action={() => setMoreOpen(moreOpen === index ? null : index)} />
+                <Link icon={moreOpen === index ? "Up" : "More"} title={moreOpen === index ? "Fewer options" : "More options"} action={() => setMoreOpen(moreOpen === index ? null : index)} />
               </View>
               {moreOpen === index && <View style={{ ...row, flexWrap: "wrap" }}>
                 {([["5×5", 5, 5], ["3×10", 3, 10], ["5×8", 5, 8]] as const).map(([label, count, reps]) => <Button key={label} title={label} secondary action={() => setPreset(index, count, reps)} />)}
                 {move.sets.length > 1 && <Button secondary title="Remove last set" action={() => change(index, { ...move, sets: move.sets.slice(0, -1) })} />}
                 {!!data.zepp?.sides && <Button secondary title={move.sets[0].repsRight === undefined ? "Left and right reps" : "Same reps both sides"} action={() => change(index, { ...move, sets: move.sets.map(({ repsRight, ...set }) => move.sets[0].repsRight === undefined ? { ...set, repsRight: set.reps } : set) })} />}
                 <Button secondary title={move.sets.every((item) => item.weight === "0") ? "Add weight" : "Body weight only"} action={() => change(index, { ...move, sets: move.sets.map((set) => ({ ...set, weight: move.sets.every((item) => item.weight === "0") ? "" : "0" })) })} />
-                <Button secondary title="Remove exercise" action={() => { setMoves(moves.filter((_, n) => n !== index)); setExpandedExercise(null); setMoreOpen(null); }} />
+                <Button secondary icon="Trash" title="Remove exercise" action={() => { setMoves(moves.filter((_, n) => n !== index)); setExpandedExercise(null); setMoreOpen(null); }} />
               </View>}
               </>}
             </View>;
@@ -723,7 +723,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           return <View key={key} style={{ gap: 10, borderTopWidth: index ? 1 : 0, borderTopColor: c.border, paddingTop: index ? 14 : 0 }}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => { setOpenWorkout(open ? null : key); setDeleteConfirmId(null); }} style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flex: 1, gap: 2 }}><Label bold size={16}>{workout.name}</Label><Label muted size={13}>{workoutLine(workout) || activityTitles[workout.activityType || "strength"]}</Label></View>
-            <Label muted>{open ? "⌃" : "⌄"}</Label>
+            <Icon name={open ? "Up" : "Down"} color={c.muted} />
           </Pressable>
           {mergeSelectionOpen && workoutId !== null && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary={!selectedWorkoutIds.includes(workoutId)} action={() => selectWorkout(workoutId)} />}
           {open && <>
@@ -741,8 +741,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           <SessionExtras workout={workout} all={data.workouts} />
           {!!workout.sources && workout.sources.length > 1 && <Label muted size={12}>Combined from {workout.sources.map((source) => ({ zepp: "Zepp", fitnessbridge: "FitnessBridge", apple_health: "Apple Health" })[source]).join(" and ")}</Label>}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
-            <Button title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />
-            <Button title="Delete" secondary action={() => setDeleteConfirmId(deleteConfirmId === workoutId ? null : workoutId)} />
+            <Button icon={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : undefined} title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />
+            <Button icon="Trash" title="Delete" secondary action={() => setDeleteConfirmId(deleteConfirmId === workoutId ? null : workoutId)} />
           </View>}
           {workout.editable && workoutId !== null && deleteConfirmId === workoutId && <View style={{ ...row, flexWrap: "wrap" }}>
             <Label color={c.error}>Delete this workout?</Label>
@@ -752,7 +752,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           </>}
         </View>;
         })}
-        {sameDay.length > 10 && <View style={row}><Button title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
+        {sameDay.length > 10 && <View style={row}><Button icon="Left" title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button icon="Right" title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
       </Card>
       {!!earlier.length && <Card title="Earlier" wide>
         {earlier.map((workout, index) => <Pressable key={String(workout.id) + index} accessibilityRole="button" onPress={() => { setDate(workout.date); setOpenWorkout(String(workout.id)); scrollToTop(); }} style={{ gap: 2, borderTopWidth: index ? 1 : 0, borderColor: c.border, paddingTop: index ? 11 : 0 }}>

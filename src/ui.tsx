@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 /** Fixed colour per measurement, so it looks the same on every screen. */
@@ -78,6 +78,20 @@ export const icons = {
   Refresh: "M21 4v6h-6 M20 9a9 9 0 10-1 8",
   Sun: "M12 7a5 5 0 100 10a5 5 0 100-10 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2",
   Moon: "M20 16A9 9 0 018 4A9 9 0 1020 16z",
+  Mic: "M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3z M5 11a7 7 0 0014 0 M12 18v3",
+  Camera: "M4 7h3.5l1.5-2.5h6L16.5 7H20a1.5 1.5 0 011.5 1.5v9A1.5 1.5 0 0120 19H4a1.5 1.5 0 01-1.5-1.5v-9A1.5 1.5 0 014 7z M12 9.5a3.5 3.5 0 100 7a3.5 3.5 0 100-7",
+  Barcode: "M3 8V4h4 M17 4h4v4 M21 16v4h-4 M7 20H3v-4 M7 8v8 M10.5 8v8 M13.5 8v8 M17 8v8",
+  Edit: "M4 20l1-4.5L16 4.5a2 2 0 013 0l.5.5a2 2 0 010 3L8.5 19z M14 6.5l3.5 3.5",
+  Trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5",
+  Share: "M12 3v12 M8 7l4-4 4 4 M7 11H5v10h14V11h-2",
+  More: "M4 12a1 1 0 102 0a1 1 0 10-2 0 M11 12a1 1 0 102 0a1 1 0 10-2 0 M18 12a1 1 0 102 0a1 1 0 10-2 0",
+  Close: "M6 6l12 12 M18 6L6 18",
+  Plus: "M12 5v14 M5 12h14",
+  Check: "M5 13l4.5 4.5L19 7",
+  Down: "M6 9l6 6 6-6",
+  Up: "M6 15l6-6 6 6",
+  Left: "M15 6l-6 6 6 6",
+  Right: "M9 6l6 6-6 6",
 };
 export function Icon({
   name,
@@ -161,10 +175,13 @@ export function Button({
   title,
   action,
   secondary = false,
+  icon,
 }: {
   title: string;
   action: () => void;
   secondary?: boolean;
+  /** Shown instead of the title, which VoiceOver still reads. Only for actions the picture makes obvious. */
+  icon?: keyof typeof icons;
 }) {
   const busy = useContext(Busy),
     c = useContext(Theme),
@@ -172,6 +189,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={title}
       disabled={busy}
       onPress={() => {
         try {
@@ -189,9 +207,9 @@ export function Button({
         opacity: busy || pressed ? 0.55 : 1,
       })}
     >
-      <Label color={secondary ? c.ink : c.onAccent} bold>
+      {icon ? <Icon name={icon} color={secondary ? c.ink : c.onAccent} /> : <Label color={secondary ? c.ink : c.onAccent} bold>
         {title}
-      </Label>
+      </Label>}
     </Pressable>
   );
 }
@@ -274,10 +292,17 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
     })}
   </View>;
 }
-/** A quiet text button. */
-export function Link({ title, action }: { title: string; action: () => void }) {
+/** Says what is being waited for. What it was started from stays on screen around it. */
+export function Waiting({ text }: { text: string }) {
   const c = useContext(Theme);
-  return <Pressable accessibilityRole="button" hitSlop={8} onPress={action} style={{ paddingVertical: 6 }}><Label bold color={c.accent}>{title}</Label></Pressable>;
+  return text ? <View accessibilityLiveRegion="polite" style={{ ...row, backgroundColor: c.fill, borderRadius: 12, padding: 12 }}>
+    <ActivityIndicator color={c.accent} /><View style={{ flex: 1 }}><Label size={14}>{text}</Label></View>
+  </View> : null;
+}
+/** A quiet text button, or a bare icon. */
+export function Link({ title, action, icon }: { title: string; action: () => void; icon?: keyof typeof icons }) {
+  const c = useContext(Theme), busy = useContext(Busy);
+  return <Pressable accessibilityRole="button" accessibilityLabel={title} hitSlop={8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Pressable>;
 }
 export function Dot({ hue }: { hue: Hue }) {
   const c = useContext(Theme);

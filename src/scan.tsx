@@ -46,7 +46,7 @@ export function Photos({ photos, remove }: { photos: string[]; remove?: (index: 
     <View style={{ ...row, alignItems: "flex-start" }}>
       {photos.map((uri, index) => <View key={index} style={{ gap: 4, alignItems: "center" }}>
         <Image source={{ uri }} accessibilityLabel={`Photo ${index + 1}`} style={{ width: 72, height: 96, borderRadius: 10 }} />
-        {remove ? <Link title={`Remove ${index + 1}`} action={() => remove(index)} /> : <Label muted size={12}>Photo {index + 1}</Label>}
+        {remove ? <Link icon="Close" title={`Remove ${index + 1}`} action={() => remove(index)} /> : <Label muted size={12}>Photo {index + 1}</Label>}
       </View>)}
     </View>
   );
@@ -103,7 +103,7 @@ export function Scanner({ mode, onCode, onPhotos, taken, close, title, hint }: P
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg, paddingTop: 60, paddingBottom: 36, paddingHorizontal: 18, gap: 14 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
           <Label bold size={20}>{title ?? (mode === "code" ? "Scan a barcode" : "Photograph the packet")}</Label>
-          <Link title="Close" action={close} />
+          <Link icon="Close" title="Close" action={close} />
         </View>
         <Label muted>{mode === "code" ? "Point the camera at the barcode."
           : hint && photos.length < 2 ? hint
