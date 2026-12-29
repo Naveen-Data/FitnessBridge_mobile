@@ -1,6 +1,6 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { activityLine, bestEffort, effort, matched, records, splits, streak, weekOf } from "../src/metrics.ts";
+import { activityLine, bestEffort, effort, matched, records, splits, streak, week, weekOf } from "../src/metrics.ts";
 import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
 import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
 
@@ -49,6 +49,8 @@ assert.equal(matched({ ...run, route: undefined }, [run]).length, 0);
 assert.equal(weekOf("2026-12-27"), "2026-12-21");
 const on = (date) => ({ ...run, date });
 assert.equal(streak([on("2026-12-28"), on("2026-12-22"), on("2026-12-15")], "2026-12-28", 1), 3);
+const mixed = week([on("2026-12-28"), { ...on("2026-12-28"), name: "Zepp workout" }], "2026-12-28");
+assert.deepEqual([mixed.sessions, mixed.km], [1, 5]);
 assert.equal(records([{ date: "2026-12-28", exercises: [{ name: "Bench", sets: [{ weight: 60, reps: 8 }, { weight: 70, reps: 3 }] }] }]).lifts[0][1].weight, 70);
 assert.deepEqual(activityLine("averageHeartRate", 129), ["Average heart rate", "129 bpm"]);
 assert.deepEqual(activityLine("runType", "Outdoor"), ["Run type", "Outdoor"]);

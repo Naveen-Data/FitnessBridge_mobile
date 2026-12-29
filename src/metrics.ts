@@ -90,9 +90,12 @@ export function weekOf(date: string) {
   return d.toISOString().slice(0, 10);
 }
 
+/** The band also records walks and three-minute bursts by itself. They count once they are given a name. */
+const isSession = (workout: Workout) => workout.name !== "Zepp workout";
+
 export function week(workouts: Workout[], monday: string) {
   const inWeek = workouts.filter((workout) => weekOf(workout.date) === monday);
-  return { sessions: inWeek.length, km: inWeek.reduce((sum, workout) => sum + (Number(workout.activityData?.distanceKm) || 0), 0) };
+  return { sessions: inWeek.filter(isSession).length, km: inWeek.reduce((sum, workout) => sum + (Number(workout.activityData?.distanceKm) || 0), 0) };
 }
 
 /** Consecutive weeks meeting the session target. The running week counts once it gets there. */

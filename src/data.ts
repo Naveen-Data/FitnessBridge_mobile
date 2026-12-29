@@ -67,7 +67,7 @@ export type Day = {
   stages: Record<string, number | null>;
   micronutrients?: Record<string, number>;
   /** Intake for this day: the base from the goal, plus what its workouts burned. */
-  targets?: Macros | null;
+  targets?: (Macros & { workoutCalories?: number }) | null;
 } & Record<
   | keyof Macros
   | "steps"

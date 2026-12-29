@@ -135,6 +135,7 @@ export function FoodSummary({ data, date }: { data: Snapshot; date: string }) {
       <Label size={34} bold>{fmt(Math.round(left == null ? eaten : Math.abs(left)))} <Label size={15} muted>{left == null ? "kcal eaten" : left < 0 ? "kcal over" : "kcal left"}</Label></Label>
     </View>
     <Bar title="Calories" text={`${fmt(Math.round(eaten))}${target ? " / " + fmt(target) : ""} kcal`} share={target ? eaten / target : 0} hue="energy" />
+    {!!target && !!day?.targets?.workoutCalories && <Label muted size={12}>Goal: {fmt(target - day.targets.workoutCalories)} + {fmt(day.targets.workoutCalories)} from workouts</Label>}
     {(["protein", "carbs", "fat"] as const).map((key) => {
       const value = day?.[key] ?? 0, goal = goals[key];
       return <Bar key={key} title={key[0].toUpperCase() + key.slice(1)} text={`${fmt(Math.round(value))}${goal ? " / " + fmt(goal) : ""} g`} share={goal ? value / goal : 0} hue={key} />;
