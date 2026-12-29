@@ -105,6 +105,27 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const total = items.reduce((sum, item) => sum + (kcalOf(item) ?? 0), 0);
   const defaultName = items.length === 1 ? items[0].food.name : cap(mealType) + " #" + (list.filter((meal) => (meal.mealType || "snack") === mealType).length + 1);
 
+  /** Typed values stay as typed and only change meaning; values read from a photo are shown for the other amount. */
+  function switchColumn(per: "100" | "serving") {
+    const size = Number((values.servingG || "").replace(",", ".")), now = values.per === "100" ? "100" : "serving";
+    if (per === now) return;
+    const convert = (text?: string) => {
+      const value = Number((text || "").replace(",", "."));
+      return text?.trim() && Number.isFinite(value) ? String(Math.round(value * (per === "100" ? 100 / size : size / 100) * 100) / 100) : text || "";
+    };
+    const keys = shots.length && size > 0 ? [...macroKeys.map(([key]) => key), ...labelMicros] : [];
+    setValues({ ...values, per, ...Object.fromEntries(keys.map((key) => [key, convert(values[key])])) });
+  }
+  /** The new food in the amount its values were not entered for, to compare with the packet's other column. */
+  const otherColumn = (() => {
+    const typed = (key: string) => (values[key]?.trim() ? Number(values[key].replace(",", ".")) : NaN);
+    const size = typed("servingG"), toHundred = values.per !== "100";
+    if (!(size > 0) || size === 100) return "";
+    const parts = macroKeys.filter(([key]) => Number.isFinite(typed(key))).map(([key]) =>
+      `${fmt(typed(key) * (toHundred ? 100 / size : size / 100))} ${key === "calories" ? "kcal" : "g " + key}`);
+    return parts.length ? `${toHundred ? "Per 100 g" : `Per ${values.servingName || "serving"} (${fmt(size)} g)`}: ${parts.join(" · ")}` : "";
+  })();
+
   const clearLabel = () => { setWarnings([]); setShots([]); setMore(false); };
   function reset() {
     setItems([]); setName(""); setNote(""); setDetails(false); setEditing(null);
@@ -171,7 +192,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       if (packet?.food) unplate(packet.food);
       if (log) add({
         food: { id: "custom:" + sourceId, provider: "custom", sourceId, name: title, brand, basis: "per_100g", servingG: size, nutrients: profile },
-        grams: String(size || 100), preparation: "as entered", ...(size ? { servingG: size, servingName: "serving" } : {}),
+        grams: String(size || 100), preparation: "as entered", ...(size ? { servingG: size, servingName: values.servingName || "serving" } : {}),
       });
       setValues({});
       setPanel(null);
@@ -212,10 +233,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     setPanel("custom");
     setWorking("Reading the label… this can take half a minute.");
     try {
-      const { warnings: notes, name: title, brand, per, servingG, barcode, micronutrients, ...macros } = await packets.read(photos);
+      const { warnings: notes, name: title, brand, per, servingG, servingName, barcode, micronutrients, ...macros } = await packets.read(photos);
       const text = (value: number | null) => (value == null ? "" : String(value));
       setValues({
-        name: title, brand: brand || "", per, servingG: text(servingG),
+        name: title, brand: brand || "", per, servingG: text(servingG), servingName: servingName || "",
         // The photo's number beats one left in the form, which may be from the packet before.
         barcode: packet?.code || barcode || values.barcode || "",
         ...Object.fromEntries(macroKeys.map(([key]) => [key, text(macros[key])])),
@@ -374,9 +395,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 <Button secondary title="Scan" action={() => void scan("fill")} />
               </View>}
               {(packet || !!values.brand) && <Field title="Brand" value={values.brand || ""} set={(value) => setValues({ ...values, brand: value })} />}
-              {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={(per) => setValues({ ...values, per })} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
-              <Label muted size={12}>Enter the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>
+              {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={switchColumn} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
+              <Label muted size={12}>{shots.length ? "These are" : "Enter"} the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>
               {macroKeys.map(([key, title]) => <Field key={key} title={title} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />)}
+              {!!otherColumn && <Label muted size={13}>{otherColumn}</Label>}
               {more ? labelMicros.map((key) => {
                 const { name: title, unit } = microParts(key);
                 return <Field key={key} title={`${title} (${unit})`} number value={values[key] || ""} set={(value) => setValues({ ...values, [key]: value })} />;
