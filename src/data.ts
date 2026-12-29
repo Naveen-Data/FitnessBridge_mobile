@@ -93,7 +93,9 @@ export type Snapshot = {
   physiology: PhysiologyPoint[];
   zepp?: ZeppStatus | null;
 };
-export type ZeppStatus = { routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { review?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+/** Lines ready to show, worked out by the server. "advice" is the AI's comment and "notice" why there is none. */
+export type WorkoutReview = { summary: string; sections: { title: string; lines: string[] }[]; advice?: string; notice?: string };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;

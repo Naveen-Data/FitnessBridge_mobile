@@ -8,21 +8,54 @@ public enum WorkoutControl {
 
   @MainActor static let strap = HelioBluetooth { bpm, rr in
     // Checked here, not in JavaScript, so alerts keep working with the screen locked.
-    if let phase = WorkoutMonitor.current?.add(bpm: bpm, at: Date()) { WorkoutAlerts.shared.send(phase, bpm: bpm) }
+    if let phase = WorkoutMonitor.current?.add(bpm: bpm, at: Date()) {
+      WorkoutAlerts.shared.send(phase, bpm: bpm, manual: WorkoutMonitor.current?.manual == true)
+    }
+    save(every: 10)
     onReading?(bpm, rr)
   }
 
   @MainActor static let route = RouteRecorder()
+
+  private struct Saved: Codable { let at: Date; let monitor: WorkoutMonitor; let track: RouteRecorder.Track? }
+  private static let file = URL.applicationSupportDirectory.appending(path: "running-workout.json")
+  @MainActor private static var savedAt = Date.distantPast
+
+  /// Keeps a copy of the running workout, so a crash or iOS closing the app does not lose it. Removes it when none runs.
+  // ponytail: rewrites the whole track each time; append to a log if runs of many hours get slow.
+  @MainActor static func save(every seconds: TimeInterval = 0) {
+    guard let monitor = WorkoutMonitor.current else {
+      try? FileManager.default.removeItem(at: file)
+      LiveSet.end()
+      return
+    }
+    guard Date().timeIntervalSince(savedAt) >= seconds else { return }
+    savedAt = Date()
+    if monitor.manual { LiveSet.update(monitor) }
+    guard let data = try? JSONEncoder().encode(Saved(at: savedAt, monitor: monitor, track: route.recording ? route.track : nil)) else { return }
+    try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+    try? data.write(to: file, options: .atomic)
+  }
+
+  /// Carries on with a workout the app was closed in the middle of. One left for hours was simply never ended.
+  @MainActor static func restore() {
+    guard WorkoutMonitor.current == nil else { return }
+    guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Saved.self, from: data),
+          Date().timeIntervalSince(saved.at) < 4 * 3600 else { return save() }
+    WorkoutMonitor.current = saved.monitor
+    if let track = saved.track { route.start(from: track) }
+    strap.start()
+    changed()
+  }
 
   private static func key(_ activity: String) -> String { "fitness.limits." + activity }
 
   @MainActor static func start(activity: String, high: Int, low: Int, gps: Bool) {
     UserDefaults.standard.set([high, low, gps ? 1 : 0], forKey: key(activity))
     if gps { route.start() }
-    var monitor = WorkoutMonitor(high: high, low: low, start: Date())
-    monitor.activity = activity
-    WorkoutMonitor.current = monitor
+    WorkoutMonitor.current = WorkoutMonitor(activity: activity, high: high, low: low, start: Date())
     strap.start()
+    changed()
   }
 
   public enum Outcome { case started, alreadyRunning, needsLimits, needsNotifications }
@@ -37,10 +70,39 @@ public enum WorkoutControl {
     return .started
   }
 
+  /// For buttons outside the app: waits until the screen shows the change.
+  @MainActor public static func settled() async { await LiveSet.settled() }
+
   /// False when no workout is running.
-  @MainActor public static func startBreak() -> Bool {
+  @MainActor @discardableResult public static func startBreak() -> Bool {
     guard WorkoutMonitor.current != nil else { return false }
     WorkoutMonitor.current?.startBreak(at: Date())
+    changed()
     return true
+  }
+
+  @MainActor @discardableResult public static func startSet() -> Bool {
+    guard WorkoutMonitor.current != nil else { return false }
+    WorkoutMonitor.current?.startSet(at: Date())
+    changed()
+    return true
+  }
+
+  /// One button for both. True when a set now runs, nil when no workout does.
+  @MainActor public static func toggleSet() -> Bool? {
+    guard let phase = WorkoutMonitor.current?.phase else { return nil }
+    if phase == .working { startBreak() } else { startSet() }
+    return phase == .resting
+  }
+
+  @MainActor private static func changed() {
+    save()
+    showButton()
+  }
+
+  /// The Live Activity has the button; a notification stands in where it cannot be shown.
+  @MainActor private static func showButton() {
+    guard let monitor = WorkoutMonitor.current, monitor.manual else { return }
+    if LiveSet.show(monitor) { WorkoutAlerts.shared.clear() } else { WorkoutAlerts.shared.showButton(monitor.phase) }
   }
 }

@@ -26,5 +26,5 @@ module.exports = ({ config }) => ({
       NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
     },
   },
-  plugins: ['@react-native-community/datetimepicker', './plugins/siri'],
+  plugins: ['@react-native-community/datetimepicker', './plugins/siri', './plugins/live-activity'],
 })

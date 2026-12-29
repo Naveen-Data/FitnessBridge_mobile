@@ -1,6 +1,6 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { activityLine, bestEffort, effort, matched, records, splits, streak, week, weekOf } from "../src/metrics.ts";
+import { activityLine, bestEffort, effort, matched, nextPeriod, records, splits, streak, week, weekOf } from "../src/metrics.ts";
 import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
 import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
 
@@ -54,4 +54,10 @@ assert.deepEqual([mixed.sessions, mixed.km], [1, 5]);
 assert.equal(records([{ date: "2026-12-28", exercises: [{ name: "Bench", sets: [{ weight: 60, reps: 8 }, { weight: 70, reps: 3 }] }] }]).lifts[0][1].weight, 70);
 assert.deepEqual(activityLine("averageHeartRate", 129), ["Average heart rate", "129 bpm"]);
 assert.deepEqual(activityLine("runType", "Outdoor"), ["Run type", "Outdoor"]);
+const timed = (phase, ...work) => ({ phase, manual: true, periods: work.map((seconds) => ({ work: seconds })) });
+assert.deepEqual(
+  [nextPeriod(timed("resting"), []), nextPeriod(timed("working", 30), []), nextPeriod(timed("resting", 30), []), nextPeriod(timed("resting", 30), [0]),
+    nextPeriod(timed("resting", 30, 2, 40), [0]), nextPeriod(timed("working", 30, 40, 9), [0]), nextPeriod({ ...timed("resting", 30, 40), manual: false }, [])],
+  [null, null, 0, null, 2, 1, 1],
+);
 console.log("metrics ok");

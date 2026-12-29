@@ -82,6 +82,17 @@ export function matched(workout: Workout, all: Workout[]) {
     Math.abs(Number(other.activityData?.distanceKm) - km) < km * 0.1);
 }
 
+/** Which timed set a "Set done" belongs to: the first finished one not used yet, so sets timed with the
+ * Action button can be matched afterwards. Under five seconds is a slip of the finger. */
+export function nextPeriod(status: { phase: string; manual?: boolean; periods: { work: number }[] }, used: number[]) {
+  const last = status.periods.length - 1;
+  // Heart rate splits a set by itself in the older mode, so there only the latest one is certain.
+  if (!status.manual) return status.phase === "resting" && !used.includes(last) ? last : null;
+  const from = Math.max(-1, ...used) + 1, until = status.phase === "working" ? last : last + 1;
+  const found = status.periods.findIndex((period, n) => n >= from && n < until && period.work >= 5);
+  return found < 0 ? null : found;
+}
+
 const day = (date: string) => new Date(date + "T12:00:00Z");
 /** The Monday of that date's week. */
 export function weekOf(date: string) {

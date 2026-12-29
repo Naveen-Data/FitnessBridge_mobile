@@ -35,7 +35,8 @@ public final class FitnessHealthModule: Module {
         catch { promise.reject("ROUTE", syncMessage(error)) }
       }
     }
-    AsyncFunction("startBreak") { () in WorkoutMonitor.current?.startBreak(at: Date()) }.runOnQueue(.main)
+    AsyncFunction("startBreak") { () in MainActor.assumeIsolated { _ = WorkoutControl.startBreak() } }.runOnQueue(.main)
+    AsyncFunction("startSet") { () in MainActor.assumeIsolated { _ = WorkoutControl.startSet() } }.runOnQueue(.main)
     AsyncFunction("workoutStatus") { () -> [String: Any]? in
       guard var status = WorkoutMonitor.current?.summary(at: Date()) else { return nil }
       MainActor.assumeIsolated {
@@ -62,6 +63,8 @@ public final class FitnessHealthModule: Module {
         }
       }
       WorkoutMonitor.current = nil
+      WorkoutAlerts.shared.clear()
+      MainActor.assumeIsolated { WorkoutControl.save() }
       MainActor.assumeIsolated { WorkoutControl.strap.stop() }
       return status
     }.runOnQueue(.main)

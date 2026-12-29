@@ -3,19 +3,28 @@ import CoreMotion
 
 /// GPS track of an outdoor workout. Created and used on the main thread.
 final class RouteRecorder: NSObject, CLLocationManagerDelegate {
+  struct Point: Codable { let latitude, longitude: Double; let time: Date; let moving: Double; let bpm: Int; let climb: Double }
+  /// Everything recorded so far, kept together so that it can be saved.
+  struct Track: Codable {
+    var points: [Point] = []
+    var movingSeconds = 0.0
+    var kmStartedAt = 0.0
+    var nextKm = 1
+    var startedAt = Date()
+    var distance = 0.0
+    var maxSpeed = 0.0  // metres per second
+    var climb: Double?
+  }
   private let manager = CLLocationManager()
-  private var points: [(location: CLLocation, moving: Double, bpm: Int, climb: Double)] = []
-  private(set) var movingSeconds = 0.0
-  private var kmStartedAt = 0.0
-  private var nextKm = 1
-  private var startedAt = Date()
+  private(set) var track = Track()
   private(set) var recording = false
-  private(set) var distance = 0.0
-  private(set) var maxSpeed = 0.0  // metres per second
+  var movingSeconds: Double { track.movingSeconds }
+  var distance: Double { track.distance }
+  var maxSpeed: Double { track.maxSpeed }
+  var climb: Double? { track.climb }
   // The barometer is far steadier than GPS altitude.
   private let altimeter = CMAltimeter()
   private var lastAltitude: Double?
-  private(set) var climb: Double?
 
   var problem: String? {
     switch manager.authorizationStatus {
@@ -33,28 +42,22 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
     manager.pausesLocationUpdatesAutomatically = false
   }
 
-  func start() {
-    points = []
-    distance = 0
-    movingSeconds = 0
-    kmStartedAt = 0
-    nextKm = 1
-    maxSpeed = 0
-    climb = nil
+  /// Give a saved track to carry on with it.
+  func start(from saved: Track = Track()) {
+    track = saved
     lastAltitude = nil
     if CMAltimeter.isRelativeAltitudeAvailable() {
       altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
         guard let self, let altitude = data?.relativeAltitude.doubleValue else { return }
-        self.climb = self.climb ?? 0
+        self.track.climb = self.track.climb ?? 0
         guard let last = self.lastAltitude else { self.lastAltitude = altitude; return }
         // Count steps of a metre or more, so sensor noise does not add up.
         if abs(altitude - last) >= 1 {
-          if altitude > last { self.climb! += altitude - last }
+          if altitude > last { self.track.climb! += altitude - last }
           self.lastAltitude = altitude
         }
       }
     }
-    startedAt = Date()
     recording = true
     // "Always" lets a Siri-started workout record with the phone locked.
     manager.requestAlwaysAuthorization()
@@ -69,13 +72,13 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
 
   /// At most `limit` points as [latitude, longitude, moving seconds, bpm, metres climbed].
   func route(limit: Int = 300) -> [[Double]] {
+    let points = track.points
     let step = max(1, Int((Double(points.count) / Double(limit)).rounded(.up)))
     var picked = Array(stride(from: 0, to: points.count, by: step))
     if let last = points.indices.last, picked.last != last { picked[picked.count - 1] = last }
     return picked.map { index in
       let point = points[index]
-      let c = point.location.coordinate
-      return [(c.latitude * 1e5).rounded() / 1e5, (c.longitude * 1e5).rounded() / 1e5, point.moving.rounded(), Double(point.bpm), point.climb.rounded()]
+      return [(point.latitude * 1e5).rounded() / 1e5, (point.longitude * 1e5).rounded() / 1e5, point.moving.rounded(), Double(point.bpm), point.climb.rounded()]
     }
   }
 
@@ -90,25 +93,28 @@ final class RouteRecorder: NSObject, CLLocationManagerDelegate {
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
     // Drop vague fixes and ones cached from before the workout: they invent distance.
-    for location in locations where location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 20 && location.timestamp >= startedAt {
-      if let last = points.last {
-        let gap = location.timestamp.timeIntervalSince(last.location.timestamp)
-        let moved = location.distance(from: last.location)
+    for location in locations where location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 20 && location.timestamp >= track.startedAt {
+      if let last = track.points.last {
+        let gap = location.timestamp.timeIntervalSince(last.time)
+        let moved = location.distance(from: CLLocation(latitude: last.latitude, longitude: last.longitude))
         // Auto-pause: below a slow walk you are standing, so neither time nor distance counts.
         if gap > 0, moved / gap >= 0.5 {
-          movingSeconds += gap
-          distance += moved
+          track.movingSeconds += gap
+          track.distance += moved
         }
       }
-      points.append((location, movingSeconds, MainActor.assumeIsolated { WorkoutMonitor.current?.bpm ?? 0 }, climb ?? 0))
-      maxSpeed = max(maxSpeed, location.speed)
-      if distance >= Double(nextKm) * 1000 {
-        let split = Int(movingSeconds - kmStartedAt)
-        WorkoutAlerts.shared.announce("\(nextKm) kilometre\(nextKm == 1 ? "" : "s"). Last kilometre \(split / 60) minutes \(split % 60) seconds.")
-        kmStartedAt = movingSeconds
-        nextKm += 1
+      track.points.append(Point(
+        latitude: location.coordinate.latitude, longitude: location.coordinate.longitude, time: location.timestamp,
+        moving: movingSeconds, bpm: MainActor.assumeIsolated { WorkoutMonitor.current?.bpm ?? 0 }, climb: climb ?? 0))
+      track.maxSpeed = max(maxSpeed, location.speed)
+      if distance >= Double(track.nextKm) * 1000 {
+        let split = Int(movingSeconds - track.kmStartedAt)
+        WorkoutAlerts.shared.announce("\(track.nextKm) kilometre\(track.nextKm == 1 ? "" : "s"). Last kilometre \(split / 60) minutes \(split % 60) seconds.")
+        track.kmStartedAt = movingSeconds
+        track.nextKm += 1
       }
     }
+    MainActor.assumeIsolated { WorkoutControl.save(every: 10) }
   }
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
