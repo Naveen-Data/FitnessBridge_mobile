@@ -1,6 +1,17 @@
 # FitnessBridge mobile
 
-FitnessBridge is an Expo app for recording meals, weight and workouts, reviewing daily metrics and recovery, and asking the coach questions. The browser supports manual logging and dashboards. Apple Health and live Helio Strap heart rate require a signed development build on a physical iPhone.
+FitnessBridge is an iPhone app for one person's food, workouts, sleep and recovery, with an AI coach that answers from your own data. It is built with Expo and needs the [FitnessBridge server](https://github.com/Naveen-Data/FitnessBridge).
+
+| Tab | What it does |
+| --- | --- |
+| **Today** | The day's calories, activity and recovery at a glance. |
+| **Recovery** | Sleep, HRV, resting heart rate, stress and training load. |
+| **Nutrition** | [Log food](#log-food) by search, barcode, label photo or voice, and see trends. |
+| **Training** | [Workout mode](#workout-mode) with live heart rate, history, progress and records. |
+| **Coach** | [Ask questions](#coach), get reports, or log by speaking or with a photo. |
+| **Settings** | Goals, appearance, server, Zepp and Apple Health. |
+
+The browser version covers dashboards and typed logging. Barcode scanning, photos, workout mode and Apple Health need a signed build on an iPhone.
 
 ## Install the app dependencies
 
@@ -27,7 +38,6 @@ umask 077
 test -e .env || printf 'POSTGRES_PASSWORD=%s\nAPI_TOKEN=%s\n' \
   "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
 ```
-
 
 Start the server from the backend repository root. Choose one command and leave it running.
 
@@ -80,6 +90,10 @@ Use a Mac with Xcode, iOS platform support and CocoaPods, plus an iPhone running
 
 6. Keep the phone and Mac on the same Wi-Fi. Accept the local network prompt and open the installed FitnessBridge app. For later JavaScript sessions, start Metro with `npx expo start --dev-client` and open the app. Rebuild after changing Swift code, native dependencies, entitlements or native configuration.
 
+### Install through SideStore
+
+SideStore can keep the app signed without a Mac. Build the app as an IPA, open it in SideStore on the iPhone, and refresh it there. A free Apple account signs apps for 7 days, so refresh before that runs out. A daily Shortcuts automation can turn on SideStore's tunnel, refresh the apps and turn the tunnel off.
+
 ### Manual logging without HealthKit
 
 If your signing profile cannot enable HealthKit, use this build for manual logging. Save any native edits first because `--clean` regenerates the iOS project.
@@ -95,12 +109,31 @@ To restore HealthKit, repeat these commands without `HEALTHKIT_DISABLED=1` and c
 
 1. Choose the server origin for your device. For a local browser use `http://127.0.0.1:8000`. On an iPhone, use the Mac's Wi-Fi IPv4 address, such as `http://192.168.1.25:8000`. Find it in Wi-Fi settings or run `ipconfig getifaddr en0` on the Mac. For a hosted server use its HTTPS origin.
 2. Open the origin with `/health` appended in the device browser and check for the success response.
-3. In FitnessBridge, open **Settings → Private backend**. Enter the origin alone in **Server URL**, paste the **API token** and tap **Save and connect**. Use **Edit connection** to change servers. The iPhone stores credentials in SecureStore.
-4. Log a meal or workout, refresh and confirm the entry appears for the selected date.
+3. In FitnessBridge, open **Settings → Server**. Enter the origin alone in **Server URL**, paste the **API token** and tap **Save and connect**. Use **Edit connection** to change servers. The iPhone keeps them in its Keychain and leaves them out of phone backups, so enter them again on a new phone.
+4. Fill in **Body & goals** in Settings and log your weight under **Nutrition → Trends**. The server then works out daily calories, protein, carbs and fat. Each workout adds what it burned to that day.
+
+## Log food
+
+In **Nutrition → Log**, choose the meal and add foods:
+
+- **Search** your own foods, Indian dishes, Open Food Facts and USDA.
+- **Scan a packet** finds a product by its barcode. If nobody has added it, photograph the label (up to 3 photos) and the app fills in the values per 100 g and per serving. Check them before saving.
+- **Say what you ate**, such as "two rotis and a bowl of dal". Check the foods and amounts before saving.
+- **Save only, don't log** adds a food to your list without adding it to a meal.
+
+Reading labels and spoken meals needs AI on the server. The rest works without it. Speech is turned into text on the iPhone, or by Apple's servers if the phone can't do it.
+
+## Coach
+
+Type a question under **Coach**, or tap **Daily report** or **Weekly review**. With AI on, the coach looks up your data and answers in plain words. Without it, you get the app's own review of the numbers.
+
+You can also speak or send photos here to log a meal or a workout. The app shows what it understood, and nothing is saved until you confirm.
+
+**AI used today** shows how much of the server's daily limit is gone and when it resets. The [server readme](https://github.com/Naveen-Data/FitnessBridge#ai-and-privacy) lists what is sent to the AI provider.
 
 ## Workout mode
 
-In **Training → Log a session**, choose the activity and tap **Start workout**. The heart-rate limits are remembered per activity (default 160 and 110 bpm). The strap connects by itself and keeps reconnecting after any failure.
+In **Training → Log**, choose the activity and tap **Start workout**. Tap **Change** to set the heart-rate limits, which are remembered per activity (default 160 and 110 bpm). The strap connects by itself and keeps reconnecting after any failure.
 
 - **Break:** tap **Set done** on a set, tap **Start break**, say "Hey Siri, start break in FitnessBridge", or let heart rate stay at or above the upper limit for 10 seconds.
 - **Resume:** after at least 30 seconds of rest, and 3 seconds at or below the lower limit, you get "Back to your workout", spoken if headphones are connected.
@@ -111,33 +144,29 @@ The checks run natively, so they continue with the screen locked.
 
 **Siri:** after an activity has been started once from the app, say "Hey Siri, start running workout in FitnessBridge" (also strength, cycling, swimming, boxing, HYROX or MMA). Siri uses that activity's last limits, or asks you to set them up.
 
-**Route:** with **Route (GPS): on** (the default for running and cycling) the iPhone records the track, distance, pace, speed and elevation gain, so carry the phone. Ending a workout fills these in, along with duration and average and maximum heart rate. In session history, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
+**Route:** with GPS on (the default for running and cycling; **Change** switches it) the iPhone records the track, distance, pace, speed and elevation gain, so carry the phone. Ending a workout fills these in, along with duration and average and maximum heart rate. Under **History**, **Show route map** draws it on Apple Maps; **Share** opens the share sheet, for Instagram Stories and other apps. The full track is shared, including where you started.
+
+**Logging sets:** each exercise shows what you did last time. **More options** has set types, presets, separate left and right reps, and **Body weight only**.
+
+**Without workout mode:** tap **Log a finished workout** to type one in, or describe or photograph it under **What did you do?** (needs AI). If the strap recorded a workout by itself, open it under **History** and tap **Classify and edit**.
+
+**Copies:** the server combines records of one session when their times overlap. If two copies remain, use **History → Merge copies of one session**.
 
 **Training extras:** spoken distance and time each kilometre; auto-pause (standing still is not counted); splits with pace, heart rate and climb; runs matched by route; an effort score from heart-rate zones (set your max HR); weekly targets, streak, calendar, personal records and a route heatmap under **Progress**.
 
-## Sync Apple Health and Helio Strap
+## Sync Zepp, Apple Health and the Helio Strap
+
+The server fetches from Zepp every 10 minutes once deployed. Zepp only has new readings after the Zepp app has synced with the strap.
+
+**When the Zepp token expires**, the app shows a notice. Paste a new token under **Settings → Zepp**, which also says where to find it, and tap **Check and save**. The server needs no restart.
 
 Apple Health is the backup for Zepp. While the server reports Zepp as working, the app uploads only weight. When Zepp fails, the app turns automatic sync on and uploads the other metrics from the day of the failure.
 
-For Zepp readings, enable Apple Health sharing in Zepp and check that a sample appears in Apple's Health app. In FitnessBridge, select **Settings → Apple Health → Request access** and choose the metrics to share. Verify the server first. The initial sync can upload the full readable history of those metrics from all Apple Health sources.
+So that the backup has data, enable Apple Health sharing in Zepp and check that a sample appears in Apple's Health app. In FitnessBridge, select **Settings → Apple Health → Request access** and choose the metrics to share. Check the server address first, because the app uploads health data to it.
 
-Reopen the app and check the last sync time. Compare a day in **Today** or **Recovery** with your source data. A second sync should preserve the totals for unchanged readings. The app also requests Zepp recovery data from the server. Direct Zepp sync requires `ZEPP_TOKEN` and `ZEPP_USER_ID` in the backend environment. Keep those credentials on the server.
+Reopen the app and check the last sync time. Compare a day in **Today** or **Recovery** with your source data. A second sync should preserve the totals for unchanged readings.
 
-For live heart rate, wake the strap, enable Bluetooth on the iPhone and start a workout under **Training → Workout mode**, allowing Bluetooth and notifications when asked. There is no connect button. The strap must advertise, or already share with the iPhone, the standard Bluetooth Heart Rate service under a name containing Helio. iOS controls background delivery.
-
-### Optional direct Zepp sync with local Docker
-
-For the local Compose setup, add `ZEPP_TOKEN` and `ZEPP_USER_ID` to the backend's private `.env`. Create `compose.override.yaml` beside `compose.yaml` in the backend repository to pass those values to the API container.
-
-```yaml
-services:
-  api:
-    environment:
-      ZEPP_TOKEN: ${ZEPP_TOKEN}
-      ZEPP_USER_ID: ${ZEPP_USER_ID}
-```
-
-Restart with the same Compose command you used earlier and reopen the app. The Oracle Cloud Compose configuration already passes these variables through.
+For live heart rate, wake the strap, enable Bluetooth on the iPhone and tap **Start workout** under **Training → Log**, allowing Bluetooth and notifications when asked. There is no connect button. The strap must advertise, or already share with the iPhone, the standard Bluetooth Heart Rate service under a name containing Helio. iOS controls background delivery.
 
 ## Troubleshooting
 
@@ -150,13 +179,18 @@ Restart with the same Compose command you used earlier and reopen the app. The O
 | Apple Health requires a development build | Install the signed iOS build with HealthKit enabled. Restarting Metro alone cannot install native modules. |
 | Missing Health readings | Check permissions in Health for FitnessBridge and Zepp. Empty results can reflect restricted read access or missing samples. |
 | Strap unavailable | Wake it, check Bluetooth permission and bring it near the phone. Workout mode keeps retrying. |
-| Signing expires | Refresh the signing profile in Xcode and reinstall the build. |
+| Signing expires | Refresh the app in SideStore, or build and install it again from Xcode. |
+| Zepp notice stays | Paste a new token under **Settings → Zepp**. |
+| "AI is off on your server" | Set `COACH_KEY` on the server. |
+| AI limit reached | It resets at midnight UTC. Logging by hand still works. |
 
 ## Development checks
 
 Run these from the mobile repository root after installing dependencies.
 
 ```sh
-npm run lint
 npx tsc --noEmit
+node scripts/metrics_check.mjs
+npm run lint
+npm audit
 ```
