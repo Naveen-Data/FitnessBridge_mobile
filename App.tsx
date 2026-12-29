@@ -22,6 +22,7 @@ import {
   server,
   Server,
   Snapshot,
+  SavedChat,
   storage,
   configureSync,
   syncZeppRecovery,
@@ -34,6 +35,7 @@ import {
   localDate,
 } from "./src/data";
 import { CoachReview, Recovery, Today } from "./src/insights";
+import { Chats } from "./src/chats";
 import { CoachCapture, Entry, EntryCard } from "./src/coach";
 import { readCache, writeCache } from "./src/cache";
 import { Save, Targets, Training } from "./src/logs";
@@ -116,6 +118,9 @@ function Fitness() {
   const [messages, setMessages] = useState<{ title: string; reply: CoachReply }[]>(
     [],
   );
+  /** The conversation on screen, saved on the server under this name. */
+  const [chatId, setChatId] = useState(newRequestId);
+  const [chats, setChats] = useState<SavedChat[]>([]);
   /** Said or photographed in the Coach and not logged yet; "handed" once it is being changed in its own tab. */
   const [entry, setEntry] = useState<Entry | null>(null);
   const [handed, setHanded] = useState<Entry | { kind: "label"; photos: string[] } | null>(null);
@@ -272,7 +277,8 @@ function Fitness() {
     const stamp = JSON.parse((await storage.get("lastSync")) || "null");
     if (!saved) {
       await storage.set("server", JSON.stringify(s));
-      setMessages([]);
+      newChat();
+      setChats([]);
       setQuestion("");
       setUrl(s.url);
       setToken(s.token);
@@ -459,6 +465,28 @@ function Fitness() {
     if (tab !== "Coach" || !aiOn || !config.current) return;
     request<AiUsage>(config.current, "ai/usage").then(setUsage, () => setUsage(null));
   }, [tab, aiOn, messages, entry]);
+  const saved = Boolean(data?.zepp?.chats);
+  const loadChats = () => request<SavedChat[]>(config.current!, "chats").then(setChats, () => undefined);
+  useEffect(() => {
+    if (tab === "Coach" && saved && config.current) void loadChats();
+  }, [tab, saved, messages]);
+  function newChat() {
+    setMessages([]);
+    setChatId(newRequestId());
+  }
+  function openChat(id: string) {
+    void run(async () => {
+      setMessages(await request<typeof messages>(config.current!, `chats/${id}`));
+      setChatId(id);
+    });
+  }
+  function deleteChat(id: string) {
+    void run(async () => {
+      await request(config.current!, `chats/${id}`, {}, "DELETE");
+      await loadChats();
+      setNote("Chat deleted.");
+    });
+  }
   function saveZepp() {
     void run(async () => {
       if (!zeppToken.trim()) throw new Error("Paste your Zepp token.");
@@ -489,9 +517,9 @@ function Fitness() {
       const reply = await request<CoachReply>(
         config.current!,
         period ? "reports" : "chat",
-        period ? { period, timeZone: zone() } : {
-          message, timeZone: zone(),
-          // Older servers refuse the extra field.
+        // Older servers refuse the extra fields.
+        period ? { period, timeZone: zone(), ...(saved ? { chatId } : {}) } : {
+          message, timeZone: zone(), ...(saved ? { chatId } : {}),
           ...(data?.zepp?.ai ? { history: messages.slice(0, 6).reverse().map((m) => ({ question: m.title, answer: m.reply.text.slice(0, 8000) })) } : {}),
         },
       );
@@ -810,7 +838,7 @@ function Fitness() {
                       {aiOn && usage && <Bar title="AI used today" hue="energy" share={usage.tokens / usage.limit}
                         text={`${usage.tokens && usage.tokens / usage.limit < 0.001 ? "under 0.1" : fmt((usage.tokens / usage.limit) * 100)}%`} />}
                       {aiOn && usage && <Label muted size={12}>{fmt(usage.tokens)} of {fmt(usage.limit)} tokens. Resets at {new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.</Label>}
-                      {!!messages.length && <Link title="Start a new conversation" action={() => setMessages([])} />}
+                      {!!messages.length && <Link title="Start a new conversation" action={newChat} />}
                     </Card>
                   </View>
                   {entry && <View style={grid}><EntryCard key={JSON.stringify(entry)} entry={entry} data={data} save={save} done={() => setEntry(null)} change={handOver} /></View>}
@@ -821,6 +849,7 @@ function Fitness() {
                       </Card>
                     </View>
                   ))}
+                  {saved && chats.some(({ id }) => id !== chatId) && <View style={grid}><Chats chats={chats.filter(({ id }) => id !== chatId)} open={openChat} remove={deleteChat} /></View>}
                 </>
               )}
             </ScrollView>

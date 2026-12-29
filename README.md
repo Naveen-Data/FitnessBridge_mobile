@@ -129,6 +129,8 @@ Type a question under **Coach**, or tap **Daily report** or **Weekly review**. W
 
 You can also speak or send photos here to log a meal or a workout. The app shows what it understood, and nothing is saved until you confirm.
 
+Chats are saved on your server. **Earlier chats** at the bottom of the tab opens one again, so you can read it or carry on, or deletes it.
+
 **AI used today** shows how much of the server's daily limit is gone and when it resets. The [server readme](https://github.com/Naveen-Data/FitnessBridge#ai-and-privacy) lists what is sent to the AI provider.
 
 ## Workout mode
