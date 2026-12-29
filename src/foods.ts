@@ -75,8 +75,35 @@ export function step(item: PlateItem, direction: 1 | -1) {
 export const brandText = (brand: unknown) =>
   [brand || []].flat().join(", ").replace(/^\{|\}$/g, "").replace(/"/g, "").replace(/\b[a-z]{2}:/g, "");
 
-export const microLabel = (key: string, value: string) => {
+/** "saturatedFatG" as its name and unit. */
+export function microParts(key: string) {
   const [, name, unit] = key.match(/^(.*?)(Mg|Mcg|G)?$/) || [];
-  const words = (name || key).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words[0].toUpperCase() + words.slice(1) + " " + value + (unit ? " " + (unit === "Mcg" ? "µg" : unit.toLowerCase()) : "");
+  const words = (name || key).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().replace(/^vitamin (\w+)$/, (_, letter) => "vitamin " + letter.toUpperCase());
+  return { name: words[0].toUpperCase() + words.slice(1), unit: unit === "Mcg" ? "µg" : (unit || "").toLowerCase() };
+}
+export const microLabel = (key: string, value: string) => {
+  const { name, unit } = microParts(key);
+  return name + " " + value + (unit ? " " + unit : "");
 };
+
+/** Printed on most packets, in this order, so they can be typed in or read from a photo. */
+export const labelMicros = ["sugarG", "addedSugarG", "saturatedFatG", "transFatG", "cholesterolMg", "sodiumMg"];
+
+/** Every value known about a food in packet order: per 100 g, and in the amount eaten. */
+export function facts(profile: NutritionFood["nutrients"], grams: number) {
+  const { micronutrients: micros = {}, caloriesKcal, proteinG, carbsG, fatG, fiberG } = profile;
+  const line = (name: string, unit: string, value: number | null | undefined, part = false) =>
+    ({ name, unit, part, per100: value ?? null, amount: value == null || !(grams > 0) ? null : (value * grams) / 100 });
+  const parts = (keys: string[], part: boolean) => keys.filter((key) => micros[key] != null).map((key) => {
+    const { name, unit } = microParts(key);
+    return line(name, unit, micros[key], part);
+  });
+  const sugars = ["sugarG", "addedSugarG"], fats = ["saturatedFatG", "transFatG"];
+  return [
+    line("Calories", "kcal", caloriesKcal), line("Protein", "g", proteinG),
+    line("Carbs", "g", carbsG), ...parts(sugars, true),
+    line("Fat", "g", fatG), ...parts(fats, true),
+    line("Fiber", "g", fiberG),
+    ...parts(Object.keys(micros).filter((key) => ![...sugars, ...fats].includes(key)).sort(), false),
+  ];
+}
