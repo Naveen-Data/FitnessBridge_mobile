@@ -29,14 +29,15 @@ public final class FitnessHealthModule: Module {
         }
       }
     }
-    AsyncFunction("routeImage") { (routes: [[[Double]]], title: String, stats: String, promise: Promise) in
+    AsyncFunction("routeImage") { (routes: [[[Double]]], title: String, stats: String, maxHeartRate: Double, promise: Promise) in
       Task {
-        do { promise.resolve(try await RouteImage.make(routes: routes, title: title, stats: stats).absoluteString) }
+        do { promise.resolve(try await RouteImage.make(routes: routes, title: title, stats: stats, maxHeartRate: maxHeartRate).absoluteString) }
         catch { promise.reject("ROUTE", syncMessage(error)) }
       }
     }
     AsyncFunction("startBreak") { () in MainActor.assumeIsolated { _ = WorkoutControl.startBreak() } }.runOnQueue(.main)
     AsyncFunction("startSet") { () in MainActor.assumeIsolated { _ = WorkoutControl.startSet() } }.runOnQueue(.main)
+    AsyncFunction("setRest") { (seconds: Int) in MainActor.assumeIsolated { WorkoutControl.setRest(seconds) } }.runOnQueue(.main)
     AsyncFunction("workoutStatus") { () -> [String: Any]? in
       guard var status = WorkoutMonitor.current?.summary(at: Date()) else { return nil }
       MainActor.assumeIsolated {

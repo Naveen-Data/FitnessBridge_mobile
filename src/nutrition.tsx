@@ -11,7 +11,9 @@ import { readMealDraft, writeMealDraft } from "./cache";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
   /** Handed over from the Coach: foods to change before logging, or photos of a packet. */
-  incoming?: { mealType?: MealType; items?: PlateItem[]; missing?: string[]; photos?: string[] } | null };
+  incoming?: { mealType?: MealType; items?: PlateItem[]; missing?: string[]; photos?: string[] } | null;
+  /** Opened to log a weight, which is under Trends. */
+  weigh?: boolean };
 /** Helps dictation with names it would otherwise mishear. */
 export const foodWords = "roti,chapati,paratha,naan,phulka,dosa,idli,vada,sambar,rasam,upma,poha,pongal,uttapam,dal,dal tadka,dal makhani,rajma,chole,chana,paneer,palak paneer,curd,raita,lassi,buttermilk,ghee,khichdi,biryani,pulao,jeera rice,sabzi,aloo gobi,bhindi,baingan bharta,kadhi,pakora,samosa,chutney,pickle,papad,halwa,kheer,ladoo,chikki,besan chilla,sprouts,makhana,tofu,oats,muesli,whey protein,peanut butter,egg bhurji,omelette,chicken curry,tandoori chicken,fish curry,keema,ragi,jowar,bajra,katori".split(",");
 const cap = (word: string) => word[0].toUpperCase() + word.slice(1);
@@ -55,9 +57,9 @@ type MealDraft = { date: string; mealType: MealType; items: PlateItem[]; name: s
 /** Clears the plate now on screen: a save can finish after the tab was left and opened again. */
 let clearOnScreen = () => {};
 
-export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming }: Props) {
+export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming, weigh }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
-  const [view, setView] = useState<"log" | "trends">("log");
+  const [view, setView] = useState<"log" | "trends">(weigh ? "trends" : "log");
   // Foods handed over from the Coach join an unsaved plate, but not one that is a logged meal being edited.
   const [draft] = useState(() => {
     const saved = readMealDraft<MealDraft>();
@@ -117,8 +119,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const latest = useRef(searchFoods);
   useEffect(() => { latest.current = searchFoods; });
   const wanted = query.trim();
+  /** A barcode number typed instead of a name. */
+  const typedCode = data.zepp?.barcodes && /^\d{8,14}$/.test(wanted.replace(/\s/g, "")) ? wanted.replace(/\s/g, "") : "";
   useEffect(() => {
-    if (wanted.length < 2) return;
+    if (wanted.length < 2 || typedCode) return;
     let stale = false;
     const timer = setTimeout(() => {
       latest.current(wanted).then(
@@ -127,10 +131,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       );
     }, 400);
     return () => { stale = true; clearTimeout(timer); };
-  }, [wanted]);
+  }, [wanted, typedCode]);
   const answered = wanted.length >= 2 && search.text === wanted;
   const results = answered ? search.results : [];
-  const status = wanted.length < 2 ? "" : !answered ? "Searching…" : search.error || (results.length ? "" : "No foods found. Try fewer words, or create it below.");
+  const status = wanted.length < 2 || typedCode ? "" : !answered ? "Searching…" : search.error || (results.length ? "" : "No foods found. Try fewer words, or create it below.");
 
   const list = data.meals.filter((meal) => meal.date === date);
   const recent = recentFoods(data.meals);
@@ -350,6 +354,20 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
           </Card>
           <Card title={editing ? "Edit meal" : "Add food"} wide><Busy.Provider value={busy || !!working}>
+            {panel !== "quick" && !saying && <>
+              <View style={{ ...row, gap: 8 }}>
+                <View style={{ flex: 1 }}><Field title="Search foods" hideTitle value={query} set={setQuery} placeholder={data.zepp?.barcodes ? "Food or barcode" : "Search foods"} /></View>
+                {data.zepp?.spoken && <Button secondary icon="Mic" title="Say what you ate" action={() => setSaying(true)} />}
+                {data.zepp?.barcodes && <Button secondary icon="Barcode" title="Scan a packet" action={() => void scan()} />}
+              </View>
+              {!!typedCode && <Button secondary title={"Look up barcode " + typedCode} action={() => { setQuery(""); void findPacket(typedCode); }} />}
+              {!!status && <Label muted>{status}</Label>}
+              {results.map((food) => foodRow(
+                recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId)
+                  ?? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) },
+                `${food.nutrients.caloriesKcal == null ? "calories unknown" : fmt(food.nutrients.caloriesKcal) + " kcal"}${food.nutrients.proteinG == null ? "" : " · " + fmt(food.nutrients.proteinG) + " g protein"} per 100 g · ${food.provider.replace(/_/g, " ")}`,
+              ))}
+            </>}
             <Segmented value={mealType} set={setMealType} options={mealTypes.map((type) => [type, cap(type)] as const)} />
 
             {items.map((item, index) => <View key={item.food.provider + ":" + item.food.sourceId + ":" + index} style={{ gap: 7, paddingBottom: 10, borderBottomWidth: 1, borderColor: c.border }}>
@@ -396,21 +414,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {saying && <Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
               names={[...recent.map((item) => item.food.name), ...foodWords]} send={findSpoken} close={() => setSaying(false)} />}
             {panel !== "quick" && !saying && <>
-              <View style={{ ...row, alignItems: "stretch" }}>
-                {data.zepp?.spoken && <View style={{ flex: 1 }}><Button secondary icon="Mic" title="Say what you ate" action={() => setSaying(true)} /></View>}
-                {data.zepp?.barcodes && <View style={{ flex: 1 }}><Button secondary icon="Barcode" title="Scan a packet" action={() => void scan()} /></View>}
-              </View>
-              {data.zepp?.barcodes && !packet && !items.length && link("Type the barcode number", () => setCamera("code"))}
               {packet?.food && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
               {packet?.food && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); void scan(); })}
               {packet?.food && data.zepp?.ai && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
-              <Field title="Search foods" hideTitle value={query} set={setQuery} placeholder="Search roti, oats, or a brand" />
-              {!!status && <Label muted>{status}</Label>}
-              {results.map((food) => foodRow(
-                recent.find((item) => item.food.provider === food.provider && item.food.sourceId === food.sourceId)
-                  ?? { food, grams: String(portionOf(food).servingG || 100), preparation: "as entered", ...portionOf(food) },
-                `${food.nutrients.caloriesKcal == null ? "calories unknown" : fmt(food.nutrients.caloriesKcal) + " kcal"}${food.nutrients.proteinG == null ? "" : " · " + fmt(food.nutrients.proteinG) + " g protein"} per 100 g · ${food.provider.replace(/_/g, " ")}`,
-              ))}
               {!query.trim() && panel !== "custom" && !editing && previous && !items.length &&
                 <Button secondary title={`Repeat last ${mealType}: ${previous.name}`} action={() => setItems((previous.ingredients || []).map(toItem))} />}
               {!query.trim() && panel !== "custom" && !items.length && !!recent.length && <View>

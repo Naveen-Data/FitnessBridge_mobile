@@ -15,7 +15,8 @@ export type Entry =
   | { kind: "food"; date: string; mealType: MealType; items: PlateItem[]; missing: string[] }
   | { kind: "workout"; date: string; workout: HeardWorkout; sourceId: string };
 
-export function CoachCapture({ data, hear, found, label, ask }: {
+export function CoachCapture({ data, hear, found, label, ask, start, close }: {
+  start: "say" | "photo"; close: () => void;
   data: Snapshot; hear: ReturnType<typeof packets>["hear"];
   found: (entry: Entry) => void; label: (photos: string[]) => void; ask: (question: string) => void;
 }) {
@@ -32,7 +33,7 @@ export function CoachCapture({ data, hear, found, label, ask }: {
     else if (heard.kind === "label") label(photos);
     else ask(text);
   }
-  return <Capture title="What would you like to log or ask?" example="I had two rotis and dal, or bench press 3 sets of 10 at 60 kilos" action="Send"
+  return <Capture start={start} onClose={close} title="What would you like to log or ask?" example="I had two rotis and dal, or bench press 3 sets of 10 at 60 kilos" action="Send"
     names={[...usual.slice(0, 20).map((item) => item.food.name), ...exercises.slice(0, 45), ...foodWords]}
     photoTitle="Photograph a meal or workout" photoHint="Your plate, a packet's nutrition table, a workout notebook or a treadmill screen. Up to 3 photos." send={send} />;
 }

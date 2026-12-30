@@ -1,8 +1,9 @@
+import Svg, { Polyline } from "react-native-svg";
 import React, { useEffect, useState } from "react";
 import { Image, Platform, Share, View } from "react-native";
 import { routeImage } from "../health";
 import { localDate, storage, Workout } from "./data";
-import { clockText, metres, records, splits, matched, streak, week, weekOf } from "./metrics";
+import { clockText, metres, records, splits, heartTrace, matched, streak, week, weekOf } from "./metrics";
 import { Bar, Button, Card, dayName, Field, fmt, Label, Link, row, Theme } from "./ui";
 
 export const defaultTargets = { sessions: "4", km: "10", maxHr: "190" };
@@ -14,13 +15,21 @@ export async function savedTargets() {
 /** Splits and earlier runs of the same course, under a session in history. */
 export function SessionExtras({ workout, all }: { workout: Workout; all: Workout[] }) {
   const c = React.useContext(Theme);
-  const [open, setOpen] = useState(false);
   const parts = splits(workout);
+  const beats = heartTrace(workout);
+  const low = Math.min(...beats.map((point) => point[1])), high = Math.max(...beats.map((point) => point[1]));
+  const end = beats.length ? beats[beats.length - 1][0] : 0;
   const others = matched(workout, all);
   const fastest = Math.min(...parts.map((part) => part.seconds));
   return <>
-    {!!parts.length && <Button secondary title={open ? "Hide splits" : "Show splits"} action={() => setOpen(!open)} />}
-    {open && parts.map((part) => <View key={part.km} style={{ gap: 2 }}>
+    {beats.length > 1 && end > 0 && <View accessible accessibilityLabel={`Heart rate from ${low} to ${high} beats per minute`} style={{ gap: 4 }}>
+      <Label size={12} muted>Heart rate · {low}–{high} bpm</Label>
+      <Svg width="100%" height={90} viewBox="0 0 100 90" preserveAspectRatio="none">
+        <Polyline points={beats.map(([time, bpm]) => `${(time / end) * 100},${86 - ((bpm - low) / Math.max(1, high - low)) * 82}`).join(" ")} fill="none" stroke={c.accent} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+      </Svg>
+      <View style={{ ...row, justifyContent: "space-between" }}><Label size={11} muted>0:00</Label><Label size={11} muted>{clockText(end)}</Label></View>
+    </View>}
+    {parts.map((part) => <View key={part.km} style={{ gap: 2 }}>
       <Label size={12} muted>km {part.km} · {clockText(part.seconds)} /km{part.bpm ? " · " + part.bpm + " bpm" : ""} · {part.climb >= 0 ? "+" : ""}{Math.round(part.climb)} m</Label>
       {/* Longer bar = faster kilometre. */}
       <View style={{ height: 6, borderRadius: 3, backgroundColor: c.accent, width: `${Math.round((fastest / part.seconds) * 100)}%` }} />
@@ -85,6 +94,7 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   </Card>
   <Card title={new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <View key={name} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}><Label size={12} muted line>{name}</Label></View>)}
       {Array.from({ length: blanks + days }, (_, i) => {
         const number = i - blanks + 1;
         const done = number > 0 && trained.has(today.slice(0, 8) + String(number).padStart(2, "0"));

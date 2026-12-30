@@ -1,5 +1,5 @@
 import type { WorkoutStatus } from "../health";
-import type { HeardWorkout } from "./data";
+import type { ActivityType, Exercise, HeardWorkout, PlanDay, Workout } from "./data";
 
 const minutesPerKm = (seconds: number) => Math.floor(seconds / 60) + ":" + String(Math.round(seconds) % 60).padStart(2, "0");
 
@@ -89,3 +89,41 @@ export function workoutStats(last: WorkoutStatus, minutes: number): Record<strin
   }
   return stats;
 }
+
+export type DraftSet = {
+  /** Filled in from last time or the plan, and not done yet. */
+  suggested?: boolean; repsRight?: string; reps: string; weight: string; setType: NonNullable<Exercise["sets"][number]["setType"]>; workSeconds?: number; restSeconds?: number;
+  /** Which timed set of the running workout this was. */
+  period?: number;
+};
+export type DraftExercise = { name: string; sets: DraftSet[]; /** The coach's reps, such as "8-10 each leg". */ target?: string; /** Planned break in seconds. */ rest?: number };
+
+/** The date in a planned day's name, such as "Thursday 2026-12-31". */
+export const planDate = (day: Pick<PlanDay, "day">) => /\d{4}-\d{2}-\d{2}/.exec(day.day)?.[0] ?? null;
+/** Cardio and mobility are planned by time or distance, not in sets to log. */
+const inSets = (move: PlanDay["exercises"][number]) => (move.type ?? "strength") === "strength" && move.sets > 0 && !/min|\bkm\b|\d\s*m\b/i.test(move.reps);
+/** The exercises of a planned day as sets to fill in, starting from the low end of the coach's reps. */
+export const plannedMoves = (day: PlanDay, lastSets: (name: string) => Exercise["sets"] | undefined): DraftExercise[] =>
+  day.exercises.filter(inSets).map((move) => {
+    const reps = /\d+/.exec(move.reps)?.[0] ?? "";
+    const before = lastSets(move.name)?.filter((set) => set.setType !== "warm_up").map((set) => set.weight) ?? [];
+    const weight = move.weightKg ?? (bodyweightMove(move.name) ? 0 : before.length ? Math.max(...before) : null);
+    return {
+      name: move.name, target: move.reps, ...(move.restSeconds ? { rest: move.restSeconds } : {}),
+      sets: Array.from({ length: Math.min(move.sets, 10) }, () => ({ suggested: true, reps, ...(oneSided(move.name) ? { repsRight: reps } : {}), weight: weight == null ? "" : String(weight), setType: "normal" as const })),
+    };
+  });
+/** Training days of each type since a date: what a next week most likely looks like. Stray minutes from a watch do not count. */
+export function trainedSince(workouts: Workout[], since: string): Partial<Record<ActivityType, number>> {
+  const days = new Set(workouts.filter((workout) => workout.date >= since && (workout.exercises?.length || (workout.duration ?? 0) >= 5)).map((workout) => `${workout.activityType ?? "strength"} ${workout.date}`));
+  const count: Partial<Record<ActivityType, number>> = {};
+  for (const day of days) { const type = day.split(" ")[0] as ActivityType; if (type !== "custom") count[type] = (count[type] ?? 0) + 1; }
+  return count;
+}
+/** Change one set. A new weight also goes to the sets after it that had the same one and are still to do. */
+export const adjustSet = (sets: DraftSet[], at: number, field: "reps" | "repsRight" | "weight", value: string): DraftSet[] =>
+  sets.map((set, n) => n === at || (field === "weight" && n > at && set.period === undefined && set.weight === sets[at].weight) ? { ...set, [field]: value } : set);
+/** The sets that were done, once some were timed: what was only suggested must not be logged. */
+export const doneMoves = (moves: DraftExercise[]) => moves.some((move) => move.sets.some((set) => set.period !== undefined))
+  ? moves.map((move) => ({ ...move, sets: move.sets.filter((set) => !set.suggested || set.period !== undefined) })).filter((move) => move.sets.length)
+  : moves;

@@ -113,11 +113,14 @@ type CaptureProps = Omit<Parameters<typeof Say>[0], "send" | "close"> & {
   photoTitle: string; photoHint: string;
   /** Throws when nothing usable was found; the words and photos are then kept for another try. */
   send: (text: string, photos: string[]) => Promise<void>;
+  /** Opens one of the two at once, for a screen with its own mic and camera buttons. */
+  start?: "say" | "photo"; onClose?: () => void;
 };
 /** A mic and a camera button, and what each one opens. */
-export function Capture({ photoTitle, photoHint, send, ...say }: CaptureProps) {
+export function Capture({ photoTitle, photoHint, send, start, onClose, ...say }: CaptureProps) {
   const fail = useContext(Fail), busy = useContext(Busy);
-  const [open, setOpen] = useState<"say" | "photo" | null>(null);
+  const [open, setOpen] = useState<"say" | "photo" | null>(start ?? null);
+  const dismiss = () => { setOpen(null); onClose?.(); };
   const [working, setWorking] = useState("");
   const [shots, setShots] = useState<string[]>([]);
   async function use(text: string, photos: string[]) {
@@ -125,8 +128,8 @@ export function Capture({ photoTitle, photoHint, send, ...say }: CaptureProps) {
     setWorking(photos.length ? "Reading the photo… this can take half a minute." : "Working it out…");
     try {
       await send(text, photos);
-      setOpen(null);
       setShots([]);
+      dismiss();
     } catch (e) {
       fail(e instanceof Error ? e.message : "That could not be read. Try again.");
     } finally {
@@ -137,12 +140,13 @@ export function Capture({ photoTitle, photoHint, send, ...say }: CaptureProps) {
     <Photos photos={shots} />
     <Waiting text={working} />
     <Busy.Provider value={busy || !!working}>
-      {open === "say" ? <Say {...say} send={(text) => use(text, [])} close={() => setOpen(null)} />
-        : <View style={{ ...row, alignItems: "stretch" }}>
+      {open === "say" ? <Say {...say} send={(text) => use(text, [])} close={dismiss} />
+        // Opened from elsewhere, the buttons only come back to retry photos.
+        : start && !shots.length ? null : <View style={{ ...row, alignItems: "stretch" }}>
           <View style={{ flex: 1 }}><Button secondary icon="Mic" title="Speak" action={() => setOpen("say")} /></View>
           <View style={{ flex: 1 }}><Button secondary icon="Camera" title={shots.length && !working ? "Photos again" : "Take photo"} action={() => setOpen("photo")} /></View>
         </View>}
     </Busy.Provider>
-    {open === "photo" && <Scanner mode="label" title={photoTitle} hint={photoHint} onCode={() => undefined} onPhotos={(photos) => void use("", photos)} taken={shots} close={() => setOpen(null)} />}
+    {open === "photo" && <Scanner mode="label" title={photoTitle} hint={photoHint} onCode={() => undefined} onPhotos={(photos) => void use("", photos)} taken={shots} close={dismiss} />}
   </>;
 }

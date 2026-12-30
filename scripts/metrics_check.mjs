@@ -1,8 +1,8 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { activityLine, awaitingBand, bestEffort, effort, matched, nextPeriod, records, splits, streak, week, weekOf } from "../src/metrics.ts";
+import { activityLine, awaitingBand, besideUsual, bestEffort, effort, hourTicks, matched, nextPeriod, records, splits, streak, summary, usual, week, weekOf } from "../src/metrics.ts";
 import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
-import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
+import { adjustSet, doneMoves, heardMeasures, heardSets, planDate, plannedMoves, trainedSince, typedWhen } from "../src/stats.ts";
 
 assert.deepEqual(
   ["3017620422003", "3017620422004", "0123456789", "03017620422003", "\x1d0103017620422003172712311012", "(01)03017620422003", "https://id.example/01/03017620422003?17=271231", "https://example.com", "012345678905", "96385074"].map((text) => productCode(text)),
@@ -64,4 +64,36 @@ assert.deepEqual(
   [awaitingBand(null, true, 9), awaitingBand(undefined, true, 5), awaitingBand(443, true, 9), awaitingBand(null, false, 9), awaitingBand(null, true, 1), awaitingBand(null, true, 15)],
   [true, true, false, false, false, false],
 );
+
+// Today's-run shape: 14.7 min in all, 864 s of it moving. Time and pace come from the same clock.
+const outing = { duration: 14.7, activityData: { distanceKm: 2.04 }, route: [[0, 0, 0, 92, 0], [0, 0.0183, 864, 176, 6]] };
+assert.deepEqual([summary(outing).seconds, summary(outing).pace], [864, "7:04"]);
+assert.equal(summary({ duration: 30, activityData: { distanceKm: 5 } }).pace, "6:00");
+assert.equal(summary({ duration: 30, activityData: {} }), null);
+
+// A planned day becomes sets to do: cardio stays out, one-sided moves get both sides, a missing weight comes from last time.
+const planned = (name, reps, weightKg) => ({ name, sets: 3, reps, weightKg, restSeconds: 90 });
+const legs = { day: "Friday 2027-01-01", focus: "Legs", exercises: [planned("Bulgarian split squat", "8-10 each leg", 30), planned("Standing calf raise", "12", null), planned("Easy walk", "20-30 minutes", null), planned("Plank", "45 seconds", null)] };
+const todo = plannedMoves(legs, () => [{ reps: 12, weight: 40 }, { reps: 12, weight: 45 }]);
+assert.equal(plannedMoves({ ...legs, exercises: [{ ...planned("Bag rounds", "3", null), type: "boxing" }] }, () => undefined).length, 0);
+const ran = (date, duration, activityType = "running") => ({ date, name: "x", duration, activityType });
+assert.deepEqual(trainedSince([ran("2027-01-01", 20), ran("2027-01-01", 30), ran("2027-01-02", 0.5), ran("2026-12-20", 40), ran("2027-01-02", 60, "strength"), ran("2027-01-02", 25, "custom")], "2026-12-26"), { running: 1, strength: 1 });
+assert.equal(planDate(legs), "2027-01-01");
+assert.deepEqual(todo.map((move) => [move.name, move.sets.length, move.sets[0].reps, move.sets[0].repsRight, move.sets[0].weight, move.rest]),
+  [["Bulgarian split squat", 3, "8", "8", "30", 90], ["Standing calf raise", 3, "12", undefined, "45", 90], ["Plank", 3, "45", undefined, "0", 90]]);
+// A new weight carries on to the sets still to do, never back to a finished one.
+const sets = [{ ...todo[0].sets[0], period: 0 }, ...todo[0].sets.slice(1)];
+assert.deepEqual(adjustSet(sets, 1, "weight", "32.5").map((set) => set.weight), ["30", "32.5", "32.5"]);
+assert.deepEqual(adjustSet(sets, 0, "reps", "9").map((set) => set.reps), ["9", "8", "8"]);
+// Ending early logs only what was done; without timed sets nothing is dropped.
+assert.deepEqual(doneMoves([{ ...todo[0], sets }, todo[1]]).map((move) => [move.name, move.sets.length]), [["Bulgarian split squat", 1]]);
+assert.equal(doneMoves(todo).length, 3);
+
+// What is usual needs a week of days; a night's chart is marked on whole hours that cover it.
+assert.equal(usual([60, 60, 60, 60, 60, 60]), null);
+const range = usual([70, 90, 70, 90, 70, 90, 70, 90]);
+assert.deepEqual(range, [70, 90]);
+assert.deepEqual([69, 80, 91, null].map((value) => besideUsual(value, range, "ms")), ["Lower than your usual 70 to 90 ms", "In your usual range, 70 to 90 ms", "Higher than your usual 70 to 90 ms", ""]);
+const night = [new Date(2026, 11, 30, 2, 11).getTime(), new Date(2026, 11, 30, 9, 44).getTime()], ticks = hourTicks(...night);
+assert.deepEqual(ticks.map((at) => [new Date(at).getHours(), new Date(at).getMinutes()]), [[2, 0], [4, 0], [6, 0], [8, 0], [10, 0]]);
 console.log("metrics ok");

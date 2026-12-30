@@ -95,13 +95,28 @@ export type Snapshot = {
 };
 /** A saved conversation, named after its first question. */
 export type SavedChat = { id: string; title: string; date: string; questions: number };
-export type ZeppStatus = { chats?: boolean; review?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { chats?: boolean; plans?: boolean; review?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** Lines ready to show, worked out by the server. "advice" is the AI's comment and "notice" why there is none. */
 export type WorkoutReview = { summary: string; sections: { title: string; lines: string[] }[]; advice?: string; notice?: string };
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
-  sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number }[] }[];
+  sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number; trend?: (number | null)[] }[] }[];
+};
+export type Advice = { note: string; actions: string[] };
+export type PlanDay = { day: string; focus: string; exercises: { type?: ActivityType; name: string; sets: number; reps: string; weightKg: number | null; restSeconds?: number }[] };
+/** The plan beside what was logged. `none` is a planned day with nothing logged, `other` one spent on something else, `extra` training on a rest day. */
+export type Progress = {
+  days: { day: string; focus: string; status: "done" | "partly" | "other" | "none" | "rest" | "extra"; moves: { name: string; suggested: string; done: string | null; /** False when a watch logged the session without its sets. */ detail: boolean }[]; extra: string[] }[];
+  week: { type: ActivityType; suggested: number; done: number }[];
+  sets: { suggested: number; done: number };
+};
+export type Week = { goal?: string; summary: string; days: PlanDay[]; checkin?: Advice; recovery?: Advice; nutrition?: Advice };
+export type TrainingPlan = {
+  id: number; status: "drafting" | "waiting" | "saved" | "failed"; error: string | null;
+  plan: Week | null;
+  /** Of the week in use, or for a draft of the week before it. */
+  progress?: Progress | null;
 };
 export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };
