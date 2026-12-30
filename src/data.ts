@@ -253,30 +253,37 @@ export const packets = (config: () => Server) => ({
     request<Heard>(config(), "capture", { ...entry, text: entry.text.slice(0, 1000), timeZone: zone() }),
 });
 
-export async function load(config: Server): Promise<Snapshot> {
+export type Part = "days" | "meals" | "workouts" | "goals" | "zeppCharts" | "physiology" | "zepp";
+/** What a save to this path can change; the rest of what is on screen stays. */
+export function changedBy(path: string): Part[] {
+  return path.startsWith("nutrition") ? ["days", "meals"] : path.startsWith("workouts") ? ["days", "workouts"] : ["days", "goals"];
+}
+
+/** Everything, or only the named parts. */
+export async function load(config: Server, only?: Part[]): Promise<Snapshot> {
   const query = "timeZone=" + encodeURIComponent(zone());
   const toDate = localDate();
   const from = new Date(`${toDate}T12:00:00`);
   from.setDate(from.getDate() - 29);
   const fromDate = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-${String(from.getDate()).padStart(2, "0")}`;
+  const get = <T,>(part: Part, fetch: () => Promise<T>) => (!only || only.includes(part) ? fetch() : Promise.resolve(undefined as T));
   const [days, meals, workouts, goals, zeppCharts, physiology, zepp] = await Promise.all([
-    request<Snapshot["days"]>(
-      config,
-      "trends?days=30&date=" + toDate + "&" + query,
-    ),
-    request<Snapshot["meals"]>(config, "nutrition?" + query),
-    request<Workout[]>(config, "workouts?" + query),
-    request<Goals>(config, "goals"),
-    request<ZeppChart[]>(config, `zepp/charts?fromDate=${fromDate}&toDate=${toDate}`),
-    request<PhysiologyPoint[]>(config, `charts/physiology?fromDate=${fromDate}&toDate=${toDate}&timeZone=${encodeURIComponent(zone())}`),
+    get("days", () => request<Snapshot["days"]>(config, "trends?days=30&date=" + toDate + "&" + query)),
+    get("meals", () => request<Snapshot["meals"]>(config, "nutrition?" + query)),
+    get("workouts", () => request<Workout[]>(config, "workouts?" + query)),
+    get("goals", () => request<Goals>(config, "goals")),
+    get("zeppCharts", () => request<ZeppChart[]>(config, `zepp/charts?fromDate=${fromDate}&toDate=${toDate}`)),
+    get("physiology", () => request<PhysiologyPoint[]>(config, `charts/physiology?fromDate=${fromDate}&toDate=${toDate}&timeZone=${encodeURIComponent(zone())}`)),
     // Older servers have no status route. Any other failure counts: without the answer, a workout would be saved without its route.
-    request<ZeppStatus>(config, "zepp/status").catch((error) => { if (String(error).includes("(404)")) return null; throw error; }),
+    get("zepp", () => request<ZeppStatus | null>(config, "zepp/status").catch((error) => { if (String(error).includes("(404)")) return null; throw error; })),
   ]);
-  return {
+  const all: Snapshot = {
     days, meals, goals,
     // Apple Health can hold an empty record of a session that was started and dropped at once.
-    workouts: workouts.filter((workout) => workout.editable || workout.duration !== 0),
+    workouts: workouts?.filter((workout) => workout.editable || workout.duration !== 0),
     zeppCharts, physiology, zepp, physiologyFrom: fromDate, physiologyTo: toDate };
+  if (!only) return all;
+  return Object.fromEntries(only.map((part) => [part, all[part]])) as unknown as Snapshot; // to merge over what is there
 }
 
 export async function configureSync(config: Server, enabled: boolean) {

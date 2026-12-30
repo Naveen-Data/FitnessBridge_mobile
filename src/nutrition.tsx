@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import type { NutritionFood, packets, Snapshot } from "./data";
 import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, mealName, MealType, mealTypeAt, mealTypes, microLabel, microParts, per100, plateFrom, PlateItem, portionOf, recentFoods, step, toItem, usualNames } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
 import { Photos, Scanner, systemScan } from "./scan";
 import { Say } from "./voice";
-import { Busy, Button, Card, Fail, Field, fmt, grid, Label, Link, row, Segmented, Theme, Waiting } from "./ui";
+import { Busy, Button, Card, confirm, Fail, Field, fmt, grid, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
+import { readMealDraft, writeMealDraft } from "./cache";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
   /** Handed over from the Coach: foods to change before logging, or photos of a packet. */
@@ -49,20 +50,30 @@ function FoodFacts({ food, grams }: { food: NutritionFood; grams: number }) {
   </View>;
 }
 
+type Editing = { id: number; date: string } | null;
+type MealDraft = { date: string; mealType: MealType; items: PlateItem[]; name: string; note: string; details: boolean; editing: Editing; panel: "quick" | "custom" | null; values: Record<string, string>; unmatched: string[]; query: string; weight: string };
+/** Clears the plate now on screen: a save can finish after the tab was left and opened again. */
+let clearOnScreen = () => {};
+
 export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
   const [view, setView] = useState<"log" | "trends">("log");
-  const [mealType, setMealType] = useState<MealType>(() => incoming?.mealType ?? mealTypeAt(new Date().getHours()));
-  const [items, setItems] = useState<PlateItem[]>(incoming?.items ?? []);
-  const [name, setName] = useState("");
-  const [note, setNote] = useState("");
-  const [details, setDetails] = useState(false);
-  const [editing, setEditing] = useState<{ id: number; date: string } | null>(null);
-  const [panel, setPanel] = useState<"quick" | "custom" | null>(null);
-  const [values, setValues] = useState<Record<string, string>>({});
+  // Foods handed over from the Coach join an unsaved plate, but not one that is a logged meal being edited.
+  const [draft] = useState(() => {
+    const saved = readMealDraft<MealDraft>();
+    return incoming?.items && saved?.editing ? undefined : saved;
+  });
+  const [mealType, setMealType] = useState<MealType>(() => incoming?.mealType ?? draft?.mealType ?? mealTypeAt(new Date().getHours()));
+  const [items, setItems] = useState<PlateItem[]>(() => [...(draft?.items ?? []), ...(incoming?.items ?? [])]);
+  const [name, setName] = useState(draft?.name ?? "");
+  const [note, setNote] = useState(draft?.note ?? "");
+  const [details, setDetails] = useState(draft?.details ?? false);
+  const [editing, setEditing] = useState<Editing>(draft?.editing ?? null);
+  const [panel, setPanel] = useState<"quick" | "custom" | null>(draft?.panel ?? null);
+  const [values, setValues] = useState<Record<string, string>>(draft?.values ?? {});
   const [saying, setSaying] = useState(false);
   /** Said, but not in any food list. */
-  const [unmatched, setUnmatched] = useState<string[]>(incoming?.missing ?? []);
+  const [unmatched, setUnmatched] = useState<string[]>(incoming?.missing ?? draft?.unmatched ?? []);
   const [camera, setCamera] = useState<"code" | "fill" | "label" | null>(null);
   const [working, setWorking] = useState("");
   // The last packet scanned, so its label can be photographed when nobody knows it or its values are wrong.
@@ -73,15 +84,14 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   const [portionFor, setPortionFor] = useState<number | null>(null);
   const [othersFor, setOthersFor] = useState<number | null>(null);
   const [portionName, setPortionName] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(draft?.query ?? "");
   const [search, setSearch] = useState<{ text: string; results: NutritionFood[]; error: string }>({ text: "", results: [], error: "" });
   const [more, setMore] = useState(false);
   const [allRecent, setAllRecent] = useState(false);
   const [openMeal, setOpenMeal] = useState<number | null>(null);
   /** The food whose nutrients are open: its place on the plate, or its meal and place there. */
   const [factsFor, setFactsFor] = useState("");
-  const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [weight, setWeight] = useState("");
+  const [weight, setWeight] = useState(draft?.weight ?? "");
 
   const hasDraft = Boolean(editing || saying || items.length || name || note || query || weight || Object.values(values).some(Boolean));
   useEffect(() => {
@@ -89,6 +99,19 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     draftTabRef.current = "Nutrition";
     return () => { draftTabRef.current = null; };
   }, [draftTabRef, hasDraft]);
+
+  const unsaved = Boolean(editing || items.length || name || note || Object.values(values).some(Boolean));
+  const keep = unsaved || Boolean(query || weight);
+  useEffect(() => {
+    writeMealDraft(keep ? { date, mealType, items, name, note, details, editing, panel, values, unmatched, query, weight } satisfies MealDraft : undefined);
+  }, [keep, date, mealType, items, name, note, details, editing, panel, values, unmatched, query, weight]);
+  // A kept meal goes back to its own day; the Coach has already chosen the day for what it hands over.
+  const restored = useRef(draft && !incoming && (draft.editing || draft.items.length || draft.name || draft.note || Object.values(draft.values).some(Boolean)) ? draft.date : null);
+  useEffect(() => {
+    const day = restored.current;
+    restored.current = null;
+    if (day) setDate(day);
+  });
 
   // Search while typing. Each reply is kept with its words, so a slow earlier one never shows.
   const latest = useRef(searchFoods);
@@ -142,6 +165,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     setPanel(null); setValues({}); setQuery(""); setPortionFor(null); setFactsFor(""); setUnmatched([]); setOthersFor(null); setSaying(false); setPacket(null); clearLabel();
     setMealType(mealTypeAt(new Date().getHours()));
   }
+  useEffect(() => { clearOnScreen = reset; });
   function add(item: PlateItem) {
     setItems((current) => [...current, item]);
     setQuery("");
@@ -157,7 +181,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     };
   }
   function send(payload: () => unknown) {
-    save(editing ? `nutrition/${editing.id}` : "nutrition", payload, reset, editing ? "PUT" : undefined);
+    save(editing ? `nutrition/${editing.id}` : "nutrition", payload, () => { writeMealDraft(); clearOnScreen(); }, editing ? "PUT" : undefined);
   }
   function logPlate() {
     send(() => body({
@@ -276,7 +300,16 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       setWorking("");
     }
   }
+  /** Clear and Cancel ask first when there is a plate to lose. */
+  function discard() {
+    if (!editing && !items.length) return reset();
+    confirm(editing ? "Discard your changes?" : "Clear this meal?", editing ? "Discard" : "Clear", reset);
+  }
   function edit(meal: Meal) {
+    if (!unsaved) return openForEdit(meal);
+    confirm("Replace your unsaved meal?", "Replace", () => openForEdit(meal), "What is under Add food has not been logged.");
+  }
+  function openForEdit(meal: Meal) {
     reset();
     setEditing({ id: meal.id, date: meal.date });
     setMealType(meal.mealType || "snack");
@@ -293,18 +326,18 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
 
   /** Tapping a food opens or closes everything known about it. */
   const factsToggle = (key: string, children: React.ReactNode) =>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: factsFor === key }} onPress={() => setFactsFor(factsFor === key ? "" : key)}>
+    <Tap accessibilityRole="button" accessibilityState={{ expanded: factsFor === key }} onPress={() => setFactsFor(factsFor === key ? "" : key)}>
       {children}
       <Label bold size={12} color={c.accent}>{factsFor === key ? "Hide nutrients" : "All nutrients"}</Label>
-    </Pressable>;
+    </Tap>;
   const link = (label: string, action: () => void) =>
     <Link title={label} action={action} />;
   const foodRow = (item: PlateItem, detail: string) =>
-    <Pressable key={item.food.provider + ":" + item.food.sourceId} accessibilityRole="button" accessibilityLabel={"Add " + item.food.name} onPress={() => add(item)}
+    <Tap key={item.food.provider + ":" + item.food.sourceId} accessibilityRole="button" accessibilityLabel={"Add " + item.food.name} onPress={() => add(item)}
       style={{ ...row, justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 1, borderColor: c.border }}>
       <View style={{ flex: 1 }}><Label bold>{item.food.name}{brandText(item.food.brand) ? " · " + brandText(item.food.brand) : ""}</Label><Label muted size={12}>{detail}</Label></View>
       <Label bold color={c.accent} size={20}>+</Label>
-    </Pressable>;
+    </Tap>;
 
   return (
     <>
@@ -357,7 +390,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 <Field title="Note" value={note} set={setNote} placeholder="Optional" multiline />
               </> : link("Add a name or note", () => setDetails(true))}
             </>}
-            {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", reset)}
+            {(editing || !!items.length) && link(editing ? "Cancel editing" : "Clear", discard)}
 
             {(panel !== "custom" || saying) && <Waiting text={working} />}
             {saying && <Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
@@ -431,10 +464,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               return meals.length ? <View key={type} style={{ gap: 4 }}>
                 <View style={{ ...row, justifyContent: "space-between" }}><Label size={13} muted bold>{cap(type)}</Label><Label size={13} muted>{fmt(Math.round(meals.reduce((sum, meal) => sum + (meal.calories ?? 0), 0)))} kcal</Label></View>
                 {meals.map((meal) => <View key={meal.id} style={{ gap: 6, borderBottomWidth: 1, borderColor: c.border }}>
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: openMeal === meal.id }} onPress={() => { setOpenMeal(openMeal === meal.id ? null : meal.id); setDeleteId(null); }} style={{ paddingVertical: 8 }}>
+                  <Tap accessibilityRole="button" accessibilityState={{ expanded: openMeal === meal.id }} onPress={() => setOpenMeal(openMeal === meal.id ? null : meal.id)} style={{ paddingVertical: 8 }}>
                     <Label bold>{meal.name}</Label>
                     <Label muted size={12}>{meal.calories == null ? "calories unknown" : fmt(Math.round(meal.calories)) + " kcal"}{meal.protein == null ? "" : " · " + fmt(meal.protein) + " g protein"}</Label>
-                  </Pressable>
+                  </Tap>
                   {openMeal === meal.id && <View style={{ gap: 6, paddingBottom: 10 }}>
                     {meal.ingredients?.map((ingredient, index) => {
                       const key = `meal:${meal.id}:${index}`;
@@ -449,8 +482,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                     {!!meal.notes && <Label muted size={12}>Note: {meal.notes}</Label>}
                     <View style={wrap}>
                       <Button secondary icon="Edit" title="Edit or add food" action={() => edit(meal)} />
-                      <Button secondary icon={deleteId === meal.id ? undefined : "Trash"} title={deleteId === meal.id ? "Keep" : "Delete"} action={() => setDeleteId(deleteId === meal.id ? null : meal.id)} />
-                      {deleteId === meal.id && <Button title="Confirm delete" action={() => save(`nutrition/${meal.id}`, () => ({}), () => { setDeleteId(null); if (editing?.id === meal.id) reset(); }, "DELETE", true)} />}
+                      <Button secondary icon="Trash" title="Delete" action={() => confirm("Delete this meal?", "Delete", () => save(`nutrition/${meal.id}`, () => ({}), () => { if (editing?.id === meal.id) reset(); }, "DELETE", true), meal.name)} />
                     </View>
                   </View>}
                 </View>)}

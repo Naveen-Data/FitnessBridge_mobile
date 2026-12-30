@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { ActivityType, HeardWorkout, packets, Snapshot, storage, localDate, Workout, WorkoutReview } from "./data";
-import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme } from "./ui";
+import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme, Tap, confirm } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
@@ -71,7 +71,7 @@ export function Targets({ data, save }: Props) {
     <Card title="Body & goals">
       <Label bold>Goal type</Label>
       <View style={{ ...row, flexWrap: "wrap" }}>
-        {goalTypes.map(([value, title]) => <Button key={value} title={title} secondary={goalType !== value} action={() => setGoalType(value)} />)}
+        {goalTypes.map(([value, title]) => <Button key={value} title={title} selected={goalType === value} action={() => setGoalType(value)} />)}
       </View>
       <Field title="Goal weight (kg)" number value={form.targetWeight || ""} set={(v) => set({ ...form, targetWeight: v })} />
       <Field title="Height (cm)" number value={form.heightCm || ""} set={(v) => set({ ...form, heightCm: v })} />
@@ -79,7 +79,7 @@ export function Targets({ data, save }: Props) {
         <Field title="Age (years)" number value={form.age || ""} set={(v) => set({ ...form, age: v })} />
         <Label bold>Sex</Label>
         <View style={{ ...row, flexWrap: "wrap" }}>
-          {(["male", "female"] as const).map((value) => <Button key={value} title={value === "male" ? "Male" : "Female"} secondary={sex !== value} action={() => setSex(value)} />)}
+          {(["male", "female"] as const).map((value) => <Button key={value} title={value === "male" ? "Male" : "Female"} selected={sex === value} action={() => setSex(value)} />)}
         </View>
       </>}
       {intake}
@@ -155,7 +155,7 @@ function ValueSelector({ title, value, set, values, hideTitle, picks }: { title:
   return <View style={{ flex: 1, minWidth: 70, gap: 5 }}>
     <Field title={title} hideTitle={hideTitle} number value={value} set={set} />
     {picks && <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ ...row, gap: 6, paddingRight: 5 }}>
-      {values.map((option) => <Pressable key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Pressable>)}
+      {values.map((option) => <Tap key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Tap>)}
     </ScrollView>}
   </View>;
 }
@@ -231,7 +231,6 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   const [activityData, setActivityData] = useState<Record<string, string>>({});
   const [mergeSelectionOpen, setMergeSelectionOpen] = useState(false);
   const [selectedWorkoutState, setSelectedWorkoutState] = useState({ date, ids: [] as number[] });
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   const selectedWorkoutIds = selectedWorkoutState.date === date ? selectedWorkoutState.ids : [];
   const selectWorkout = (id: number) => setSelectedWorkoutState((current) => ({
     date,
@@ -526,7 +525,15 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
       void storage.set("sessionDraft", "");  // also when the tab has been left
     }, editingWorkoutId === null ? undefined : "PUT");
   }
+  function discard() {
+    if (!entered) return cancelWorkoutEdit();
+    confirm(editingWorkoutId === null ? "Discard this workout?" : "Discard your changes?", "Discard", cancelWorkoutEdit);
+  }
   function editWorkout(workout: NonNullable<typeof sameDay[number]>) {
+    if (!entered) return openForEdit(workout);
+    confirm("Replace your unsaved workout?", "Replace", () => openForEdit(workout), "What is in the Log tab has not been saved.");
+  }
+  function openForEdit(workout: NonNullable<typeof sameDay[number]>) {
     if (typeof workout.id !== "number") return;
     const manual = workout.sourceRecords?.find((record) => record.source === "fitnessbridge") as Partial<typeof workout> | undefined;
     // A blank in the typed copy must not hide a time or length the saved workout already has.
@@ -589,7 +596,6 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   }
   function deleteWorkout(id: number) {
     save(`workouts/${id}`, () => ({}), () => {
-      setDeleteConfirmId(null);
       if (editingWorkoutId === id) cancelWorkoutEdit();
       setSelectedWorkoutState((current) => ({
         date,
@@ -602,19 +608,19 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
     {view !== "progress" && <DatePicker value={date} set={setDate} />}
     {view === "log" && <View style={grid}>
       <Card title={running ? activityTitles[activityType] : editingWorkoutId === null ? "New workout" : "Edit workout"} wide>
-        {!running && <ChoiceScroll>{activityTypes.map((type) => <Button key={type} title={activityTitles[type].replace(" training", "").replace(" activity", "")} secondary={activityType !== type} action={() => { if (type === activityType) return; setActivityType(type); if (!timing?.duration) setActivityData({}); }} />)}</ChoiceScroll>}
+        {!running && <ChoiceScroll>{activityTypes.map((type) => <Button key={type} title={activityTitles[type].replace(" training", "").replace(" activity", "")} selected={activityType === type} action={() => { if (type === activityType) return; setActivityType(type); if (!timing?.duration) setActivityData({}); }} />)}</ChoiceScroll>}
         {Platform.OS === "ios" && editingWorkoutId === null && (running || !filling) && <WorkoutControls activity={activityType} workout={live} onStart={workoutStarted} onEnd={workoutEnded} />}
         {!!statsNote && <Label muted>{statsNote}</Label>}
         {data.zepp?.capture && draftLoaded && <Capture title="What did you do?" example={activityType === "strength" ? "bench press, 3 sets of 10 at 60 kilos, then 12 push-ups" : "ran 5 kilometres in 28 minutes at 6:30 this morning"}
           action="Fill in the workout" names={exerciseNames(data.workouts)} photoTitle="Photograph the workout" photoHint="A notebook, a whiteboard, or the screen of a treadmill or bike. Up to 3 photos." send={hearWorkout} />}
         {!running && !!timing?.duration && <Label muted>Workout timed: {fmt(timing.duration)} min</Label>}
         {activityType === "strength" ? <>
-          <Pressable accessibilityRole="button" onPress={() => setSetupOpen(!setupOpen)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between" }}>
+          <Tap accessibilityRole="button" onPress={() => setSetupOpen(!setupOpen)} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 10, flexDirection: "row", justifyContent: "space-between" }}>
             <View style={{ flex: 1 }}><Label bold>{split} · {workoutDay || "Choose day"}</Label><Label size={12} muted>{muscleGroups.join(", ") || "Choose muscle groups"}</Label></View><Icon name={setupOpen ? "Check" : "Edit"} color={c.muted} />
-          </Pressable>
+          </Tap>
           {setupOpen && <View style={{ gap: 10, padding: 11, borderRadius: 12, backgroundColor: c.fill }}>
             <Label bold>Training split</Label>
-            <ChoiceScroll>{splitOptions.map((option) => <Button key={option} title={option} secondary={split !== option} action={() => {
+            <ChoiceScroll>{splitOptions.map((option) => <Button key={option} title={option} selected={split === option} action={() => {
               setSplit(option);
               if (option === "3 Days Split") selectDay("Push");
               else if (option === "Upper / Lower") selectDay("Upper");
@@ -623,10 +629,10 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
             }} />)}</ChoiceScroll>
             {split === "3 Days Split" ? <>
               <Label bold>Workout day</Label>
-              <ChoiceScroll>{["Push", "Pull", "Legs"].map((day) => <Button key={day} title={day} secondary={workoutDay !== day} action={() => selectDay(day)} />)}</ChoiceScroll>
-            </> : split === "Upper / Lower" ? <ChoiceScroll>{["Upper", "Lower"].map((day) => <Button key={day} title={day} secondary={workoutDay !== day} action={() => selectDay(day)} />)}</ChoiceScroll> : split === "Full Body" ? <Button title="Full body" secondary={false} action={() => selectDay("Full body")} /> : <Field title="Workout day" value={workoutDay} set={setWorkoutDay} placeholder={split === "One Body Part a Day" ? "Chest" : "Day 1"} />}
+              <ChoiceScroll>{["Push", "Pull", "Legs"].map((day) => <Button key={day} title={day} selected={workoutDay === day} action={() => selectDay(day)} />)}</ChoiceScroll>
+            </> : split === "Upper / Lower" ? <ChoiceScroll>{["Upper", "Lower"].map((day) => <Button key={day} title={day} selected={workoutDay === day} action={() => selectDay(day)} />)}</ChoiceScroll> : split === "Full Body" ? <Button title="Full body" selected={workoutDay === "Full body"} action={() => selectDay("Full body")} /> : <Field title="Workout day" value={workoutDay} set={setWorkoutDay} placeholder={split === "One Body Part a Day" ? "Chest" : "Day 1"} />}
             <Label bold>Muscle groups</Label>
-            <ChoiceScroll>{muscleOptions.map((group) => <Button key={group} title={group} secondary={!muscleGroups.includes(group)} action={() => setMuscleGroups(muscleGroups.includes(group) ? muscleGroups.filter((item) => item !== group) : [...muscleGroups, group])} />)}</ChoiceScroll>
+            <ChoiceScroll>{muscleOptions.map((group) => <Button key={group} title={group} selected={muscleGroups.includes(group)} action={() => setMuscleGroups(muscleGroups.includes(group) ? muscleGroups.filter((item) => item !== group) : [...muscleGroups, group])} />)}</ChoiceScroll>
           </View>}
           <View style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
             <View style={{ ...row, justifyContent: "space-between" }}>
@@ -640,13 +646,13 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                   {visibleExercises.length ? visibleExercises.map((exerciseName, index) => {
                     const previous = previousExercise(exerciseName);
                     const count = frequency.get(exerciseName);
-                    return <Pressable key={exerciseName} accessibilityRole="button" onPress={() => addExercise(exerciseName)} style={{ paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: index === visibleExercises.length - 1 ? 0 : 1, borderBottomColor: c.border }}>
+                    return <Tap key={exerciseName} accessibilityRole="button" onPress={() => addExercise(exerciseName)} style={{ paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: index === visibleExercises.length - 1 ? 0 : 1, borderBottomColor: c.border }}>
                       <View style={{ ...row, justifyContent: "space-between" }}>
                         <Label bold>{exerciseName}</Label>
                         {count ? <Label size={12} muted>{count}× logged</Label> : null}
                       </View>
                       {previous && <Label size={12} muted>Last: {previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ")}</Label>}
-                    </Pressable>;
+                    </Tap>;
                   }) : <View style={{ padding: 14 }}><Label muted>No matching exercise.</Label></View>}
                 </ScrollView>
               </View>
@@ -656,12 +662,12 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
             const previous = move.name ? previousExercise(move.name) : undefined;
             const expanded = expandedExercise === move.name;
             return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpandedExercise(expanded ? null : move.name)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpandedExercise(expanded ? null : move.name)} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                 <View style={{ flex: 1 }}><Label bold>{move.name}</Label><Label size={12} muted>{expanded && previous ? "Last time: " + previous.sets.map((set) => setText(set).replace(/ /g, "\u00a0")).join(" · ") : move.sets.every((set) => set.reps && set.weight && !set.suggested)
                   ? move.sets.map((set) => setText({ reps: Number(set.reps), repsRight: set.repsRight ? Number(set.repsRight) : null, weight: Number(set.weight) }).replace(/ /g, "\u00a0")).join(" · ")
                   : move.sets.length + (move.sets.length === 1 ? " set" : " sets")}</Label></View>
                 <Icon name={expanded ? "Up" : "Down"} color={c.muted} />
-              </Pressable>
+              </Tap>
               {expanded && <>
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 7 }}>
                 <View style={{ ...row, alignItems: "flex-start" }}>
@@ -671,7 +677,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                   {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
                 </View>
                 {moreOpen === index
-                  ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Pressable key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} style={{ paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Pressable>)}</ChoiceScroll>
+                  ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} style={{ paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
                   : set.setType !== "normal" && <Label size={12} muted>{set.setType.replace("_", " ")}</Label>}
                 {running && setIndex === move.sets.findIndex((item) => item.period === undefined) && (live.status?.manual && live.status.phase === "resting" && nextPeriod(live.status, usedPeriods) === null
                   ? <Button title="Start set" action={() => void live.startSet()} />
@@ -696,7 +702,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
         </> : filling && <View style={{ gap: 12 }}>
           {(activityFields[activityType] || []).map((field) => field.options ? <View key={field.key} style={{ gap: 7 }}>
             <Label muted bold size={13}>{field.title}</Label>
-            <ChoiceScroll>{field.options.map((option) => <Button key={option} title={option} secondary={activityData[field.key] !== option} action={() => setActivityData({ ...activityData, [field.key]: option })} />)}</ChoiceScroll>
+            <ChoiceScroll>{field.options.map((option) => <Button key={option} title={option} selected={activityData[field.key] === option} action={() => setActivityData({ ...activityData, [field.key]: option })} />)}</ChoiceScroll>
           </View> : <Field key={field.key} title={field.title} number={field.number} value={activityData[field.key] || ""} set={(value) => setActivityData({ ...activityData, [field.key]: value })} multiline={field.key === "notes"} />)}
         </View>}
         {filling && <Field title="Name" value={customSessionName || defaultSessionName} set={setCustomSessionName} placeholder={defaultSessionName} />}
@@ -707,10 +713,10 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           {!(activityFields[activityType] || []).some((field) => field.key === "durationMin") && <Field title={editingWorkoutId === null ? "Duration in minutes" : "Duration in minutes (optional)"} number value={activityData.durationMin || ""} set={(durationMin) => setActivityData({ ...activityData, durationMin })} />}
         </View>}
         {!filling && !(running && activityType === "strength") && <Link title={running ? "Add details" : "Log a finished workout"} action={() => setManualOpen(true)} />}
-        {!filling && !running && !!moves.length && <Link title="Discard" action={cancelWorkoutEdit} />}
+        {!filling && !running && !!moves.length && <Link title="Discard" action={discard} />}
         {running ? <Label muted>End the workout to save it.</Label> : filling && <>
           <Button title={editingWorkoutId === null ? "Save workout" : "Save changes"} action={saveSession} />
-          <Link title={editingWorkoutId !== null ? "Cancel editing" : "Discard"} action={cancelWorkoutEdit} />
+          <Link title={editingWorkoutId !== null ? "Cancel editing" : "Discard"} action={discard} />
         </>}
       </Card>
     </View>}
@@ -729,11 +735,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           const workoutId = typeof workout.id === "number" ? workout.id : null;
           const key = String(workout.id ?? workout.name + index), open = openWorkout === key || (!!workout.sourceId && openWorkout === workout.sourceId);
           return <View key={key} style={{ gap: 10, borderTopWidth: index ? 1 : 0, borderTopColor: c.border, paddingTop: index ? 14 : 0 }}>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => { setOpenWorkout(open ? null : key); setDeleteConfirmId(null); }} style={{ ...row, justifyContent: "space-between" }}>
+          <Tap accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpenWorkout(open ? null : key)} style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flex: 1, gap: 2 }}><Label bold size={16}>{workout.name}</Label><Label muted size={13}>{workoutLine(workout) || activityTitles[workout.activityType || "strength"]}</Label></View>
             <Icon name={open ? "Up" : "Down"} color={c.muted} />
-          </Pressable>
-          {mergeSelectionOpen && workoutId !== null && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} secondary={!selectedWorkoutIds.includes(workoutId)} action={() => selectWorkout(workoutId)} />}
+          </Tap>
+          {mergeSelectionOpen && workoutId !== null && (selectedWorkoutIds.includes(workoutId) || canSelect(workout)) && <Button title={selectedWorkoutIds.includes(workoutId) ? "Selected" : "Select"} selected={selectedWorkoutIds.includes(workoutId)} action={() => selectWorkout(workoutId)} />}
           {open && <>
           {workout.workoutDay ? <Label muted size={13}>{workout.workoutDay}{workout.muscleGroups?.length ? " · " + workout.muscleGroups.join(", ") : ""}</Label> : null}
           {workout.exercises?.map((exercise, exerciseIndex) => <View key={exercise.name + exerciseIndex}>
@@ -751,12 +757,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           {!!workout.sources && workout.sources.length > 1 && <Label muted size={12}>Combined from {workout.sources.map((source) => ({ zepp: "Zepp", fitnessbridge: "FitnessBridge", apple_health: "Apple Health" })[source]).join(" and ")}</Label>}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             <Button icon={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : undefined} title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />
-            <Button icon="Trash" title="Delete" secondary action={() => setDeleteConfirmId(deleteConfirmId === workoutId ? null : workoutId)} />
-          </View>}
-          {workout.editable && workoutId !== null && deleteConfirmId === workoutId && <View style={{ ...row, flexWrap: "wrap" }}>
-            <Label color={c.error}>Delete this workout?</Label>
-            <Button title="Keep workout" secondary action={() => setDeleteConfirmId(null)} />
-            <Button title="Confirm delete" action={() => workoutId !== null && deleteWorkout(workoutId)} />
+            <Button icon="Trash" title="Delete" secondary action={() => confirm("Delete this workout?", "Delete", () => deleteWorkout(workoutId), workout.name)} />
           </View>}
           </>}
         </View>;
@@ -764,10 +765,10 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
         {sameDay.length > 10 && <View style={row}><Button icon="Left" title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button icon="Right" title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
       </Card>
       {!!earlier.length && <Card title="Earlier" wide>
-        {earlier.map((workout, index) => <Pressable key={String(workout.id) + index} accessibilityRole="button" onPress={() => { setDate(workout.date); setOpenWorkout(String(workout.id)); scrollToTop(); }} style={{ gap: 2, borderTopWidth: index ? 1 : 0, borderColor: c.border, paddingTop: index ? 11 : 0 }}>
+        {earlier.map((workout, index) => <Tap key={String(workout.id) + index} accessibilityRole="button" onPress={() => { setDate(workout.date); setOpenWorkout(String(workout.id)); scrollToTop(); }} style={{ gap: 2, borderTopWidth: index ? 1 : 0, borderColor: c.border, paddingTop: index ? 11 : 0 }}>
           <View style={{ ...row, justifyContent: "space-between" }}><View style={{ flex: 1 }}><Label bold>{workout.name}</Label></View><Label size={13} muted>{dayName(workout.date)}</Label></View>
           <Label muted size={13}>{workoutLine(workout)}</Label>
-        </Pressable>)}
+        </Tap>)}
       </Card>}
     </View>}
     {view === "progress" && <View style={grid}>

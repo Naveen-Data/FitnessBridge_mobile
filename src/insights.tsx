@@ -1,10 +1,10 @@
 import React, { useContext, useState } from "react";
-import { Linking, Platform, Pressable, View } from "react-native";
+import { Linking, Platform, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Workout } from "./data";
 import { awaitingBand } from "./metrics";
-import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile } from "./ui";
+import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile, Tap } from "./ui";
 
 const hues: Record<HistoryKey, Hue> = {
   calories: "energy", protein: "protein", carbs: "carbs", fat: "fat", fiber: "steps",
@@ -37,10 +37,10 @@ export function DatePicker({ value, set, minDate, maxDate, calendarOnly = false 
     set(minDate && shifted < minDate ? minDate : maxDate && shifted > maxDate ? maxDate : shifted);
   };
   return <View style={{ gap: 8 }}><View style={calendarOnly ? { ...row, justifyContent: "flex-start" } : { flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
-    {calendarOnly ? <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)}><Label bold>{dayName(value)} ▾</Label></Pressable> : <>
-    <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => shift(-1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>‹</Label></Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)} style={{ flex: 1, minWidth: 0, alignItems: "center" }}><Label bold>{dayName(value)} ▾</Label></Pressable>
-    {value < today ? <Pressable accessibilityRole="button" accessibilityLabel="Next day" onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>›</Label></Pressable> : <View style={{ width: 48 }} />}
+    {calendarOnly ? <Tap accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)}><Label bold>{dayName(value)} ▾</Label></Tap> : <>
+    <Tap accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => shift(-1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>‹</Label></Tap>
+    <Tap accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)} style={{ flex: 1, minWidth: 0, alignItems: "center" }}><Label bold>{dayName(value)} ▾</Label></Tap>
+    {value < today ? <Tap accessibilityRole="button" accessibilityLabel="Next day" onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>›</Label></Tap> : <View style={{ width: 48 }} />}
     </>}
   </View>{open && <DateTimePicker value={new Date(`${value}T12:00:00`)} mode="date" display={Platform.OS === "ios" ? "inline" : "calendar"} minimumDate={minDate ? new Date(`${minDate}T00:00:00`) : undefined} maximumDate={new Date(`${maxDate && maxDate < today ? maxDate : today}T23:59:59`)} onChange={(event, selected) => { if (event.type === "dismissed") { setOpen(false); return; } if (selected) { const y = selected.getFullYear(); const m = String(selected.getMonth() + 1).padStart(2, "0"); const d = String(selected.getDate()).padStart(2, "0"); const picked = `${y}-${m}-${d}`; set(minDate && picked < minDate ? minDate : maxDate && picked > maxDate ? maxDate : picked); } setOpen(false); }} />}</View>;
 }
@@ -103,7 +103,7 @@ export function History({
               // Weight moves by fractions of a kilo, so it is a dot on a close scale, not a bar from zero.
               const spot = field === "weight" && n != null ? 8 + (64 * (n - low)) / Math.max(2, max - low) : null;
               return (
-                <Pressable
+                <Tap
                   key={day.date}
                   accessible
                   accessibilityLabel={day.date + " " + fmt(n) + " " + unit}
@@ -118,7 +118,7 @@ export function History({
                     borderRadius: 4,
                     height: spot != null ? 86 : n == null ? 2 : Math.max(4, (86 * n) / barScale),
                   }}
-                >{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Pressable>
+                >{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Tap>
               );
             })}
           </View>
@@ -165,9 +165,9 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
   const inRange = (value: string) => value >= start && value <= end;
   return <View style={grid}><Card>
     <View style={{ ...row, justifyContent: "space-between" }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => moveMonth(-1)}><Label size={22} bold>‹</Label></Pressable>
+      <Tap accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} onPress={() => moveMonth(-1)}><Label size={22} bold>‹</Label></Tap>
       <Label bold>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Label>
-      <Pressable accessibilityRole="button" accessibilityLabel="Next month" disabled={monthStart >= today.slice(0, 7) + "-01"} onPress={() => moveMonth(1)}><Label size={22} bold muted={monthStart >= today.slice(0, 7) + "-01"}>›</Label></Pressable>
+      <Tap accessibilityRole="button" accessibilityLabel="Next month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} disabled={monthStart >= today.slice(0, 7) + "-01"} onPress={() => moveMonth(1)}><Label size={22} bold muted={monthStart >= today.slice(0, 7) + "-01"}>›</Label></Tap>
     </View>
     <Label muted>{selectingStart ? "Pick the first day" : "Pick the last day"} · {shortDate(start)} – {shortDate(end)}</Label>
     <View style={{ flexDirection: "row", justifyContent: "space-around" }}>{["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <View key={day + index} style={{ width: "14.28%", alignItems: "center", paddingVertical: 6 }}><Label size={12} muted>{day}</Label></View>)}</View>
@@ -178,9 +178,9 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
         const value = year + "-" + String(monthIndex + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
         const endpoint = value === start || value === end;
         const disabled = value > today || (!selectingStart && Math.abs(Date.parse(value) - Date.parse(start)) > 729 * 86400000);
-        return <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: endpoint, disabled }} disabled={disabled} onPress={() => onSelect(value)} style={{ width: "14.28%", height: 42, alignItems: "center", justifyContent: "center", backgroundColor: inRange(value) ? c.fill : "transparent", opacity: disabled ? 0.35 : 1 }}>
+        return <Tap key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: endpoint, disabled }} disabled={disabled} onPress={() => onSelect(value)} style={{ width: "14.28%", height: 42, alignItems: "center", justifyContent: "center", backgroundColor: inRange(value) ? c.fill : "transparent", opacity: disabled ? 0.35 : 1 }}>
           <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: endpoint ? c.accent : "transparent" }}><Label size={14} bold={endpoint} color={endpoint ? c.onAccent : c.ink}>{day}</Label></View>
-        </Pressable>;
+        </Tap>;
       })}
     </View>
   </Card></View>;
@@ -211,7 +211,7 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
       <Label size={20} bold>{fmt(span === 1 ? loads.find((item) => item.date === date)?.[field] : average)}</Label>
       {span > 1 && <View style={{ ...row, gap: 2, height: 58, alignItems: "flex-end" }}>{loads.map((item) => {
         const value = item[field];
-        return <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " " + field + " " + fmt(value)} onPress={() => setSelection(dayName(item.date) + " · " + loadNames[field] + " " + fmt(value))} style={{ flex: 1, justifyContent: "flex-end", height: 58 }}><View style={{ height: value == null ? 2 : Math.max(3, 54 * Math.abs(value) / maximum), backgroundColor: value == null ? c.border : color, borderRadius: 3, opacity: item.date === date ? 1 : 0.55 }} /></Pressable>;
+        return <Tap key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " " + field + " " + fmt(value)} onPress={() => setSelection(dayName(item.date) + " · " + loadNames[field] + " " + fmt(value))} style={{ flex: 1, justifyContent: "flex-end", height: 58 }}><View style={{ height: value == null ? 2 : Math.max(3, 54 * Math.abs(value) / maximum), backgroundColor: value == null ? c.border : color, borderRadius: 3, opacity: item.date === date ? 1 : 0.55 }} /></Tap>;
       })}</View>}
     </View>;
   };
@@ -220,7 +220,7 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
       {stressDays.length ? <>
         <Label size={24} bold>{fmt(span === 1 ? stress?.avg_stress : stressAvg)} <Label size={13} muted>average{span === 1 && stress ? ` · ${fmt(stress.min_stress)} to ${fmt(stress.max_stress)}` : ""}</Label></Label>
         {!!selection && <Label color={c.accent} bold>{selection}</Label>}
-        {span === 1 && stress?.readings?.length ? <View style={{ ...row, gap: 1, height: 86, alignItems: "flex-end" }}>{stress.readings.map((point, index) => <Pressable key={point.time + "-" + index} accessibilityRole="button" accessibilityLabel={new Date(point.time).toLocaleTimeString() + " stress " + point.value} onPress={() => setSelection(new Date(point.time).toLocaleTimeString() + " · stress " + point.value)} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, point.value * 0.84), backgroundColor: stressColors(point.value), borderRadius: 2 }} /></Pressable>)}</View> : <View style={{ ...row, gap: 4, height: 86, alignItems: "flex-end" }}>{stressDays.map((item) => <Pressable key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " average stress " + fmt(item.avg_stress)} onPress={() => setSelection(dayName(item.date) + " · average stress " + fmt(item.avg_stress))} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, (item.avg_stress || 0) * 0.84), backgroundColor: stressColors(item.avg_stress || 0), borderRadius: 4 }} /></Pressable>)}</View>}
+        {span === 1 && stress?.readings?.length ? <View style={{ ...row, gap: 1, height: 86, alignItems: "flex-end" }}>{stress.readings.map((point, index) => <Tap key={point.time + "-" + index} accessibilityRole="button" accessibilityLabel={new Date(point.time).toLocaleTimeString() + " stress " + point.value} onPress={() => setSelection(new Date(point.time).toLocaleTimeString() + " · stress " + point.value)} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, point.value * 0.84), backgroundColor: stressColors(point.value), borderRadius: 2 }} /></Tap>)}</View> : <View style={{ ...row, gap: 4, height: 86, alignItems: "flex-end" }}>{stressDays.map((item) => <Tap key={item.date} accessibilityRole="button" accessibilityLabel={item.date + " average stress " + fmt(item.avg_stress)} onPress={() => setSelection(dayName(item.date) + " · average stress " + fmt(item.avg_stress))} style={{ flex: 1, justifyContent: "flex-end", height: 86 }}><View style={{ height: Math.max(3, (item.avg_stress || 0) * 0.84), backgroundColor: stressColors(item.avg_stress || 0), borderRadius: 4 }} /></Tap>)}</View>}
         <View style={row}>{[["Relaxed", "#67d6a0"], ["Normal", "#65a9ee"], ["Medium", "#f1b456"], ["High", "#ef6e72"]].map(([label, color]) => <View key={label} style={row}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /><Label size={11} muted>{label}</Label></View>)}</View>
       </> : <Label muted>No stress readings for these dates.</Label>}
     </Card>

@@ -4,7 +4,6 @@ import {
   AppState,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StatusBar,
   useColorScheme,
@@ -15,6 +14,8 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { listenHeartRate, onHealthSynced, requestReadAccess, syncHealth } from "./health";
 import {
   load,
+  changedBy,
+  Part,
   CoachReply,
   Day,
   PhysiologyPoint,
@@ -56,6 +57,7 @@ import {
   Link,
   row,
   Segmented,
+  Tap,
   Theme,
   themeFor,
 } from "./src/ui";
@@ -129,6 +131,7 @@ function Fitness() {
   const [zeppUser, setZeppUser] = useState("");
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const loadSeq = useRef(0);
+  const loading = useRef(0);
   const [syncing, setSyncing] = useState(false),
     syncLock = useRef(false),
     syncAgain = useRef(false);
@@ -209,10 +212,18 @@ function Fitness() {
       .catch((e) => setError(e instanceof Error ? e.message : "Could not refresh."))
       .finally(() => setRefreshing(false));
   }
-  async function reload(s: Server) {
+  async function reload(s: Server, only?: Part[]) {
+    // A partial load would discard a full one still on its way, so then ask for everything.
+    const parts = data && !loading.current ? only : undefined;
     const seq = ++loadSeq.current;
-    const snapshot = await load(s);
-    if (seq === loadSeq.current && config.current === s) setData(snapshot);
+    loading.current++;
+    try {
+      const snapshot = await load(s, parts);
+      if (seq === loadSeq.current && config.current === s)
+        setData((current) => (parts && current ? { ...current, ...snapshot } : snapshot));
+    } finally {
+      loading.current--;
+    }
   }
   async function syncNow() {
     if (syncLock.current) {
@@ -239,7 +250,10 @@ function Fitness() {
         if (config.current === s)
           setNote(zepp ? "Synced." : "Apple Health synced. Zepp was unavailable. It will retry on the next sync.");
       } catch (e) {
-        if (config.current === s) setError(e instanceof Error ? e.message : "Could not sync.");
+        if (config.current === s) {
+          await reload(s).catch(() => undefined);
+          setError(e instanceof Error ? e.message : "Could not sync.");
+        }
       }
     } while (syncAgain.current);
     syncLock.current = false;
@@ -358,7 +372,8 @@ function Fitness() {
           return next;
         });
       }
-      if (resumed || today !== previous) refresh();
+      // On resume, iPhone syncs and then reloads once; loading here too would fetch everything twice.
+      if ((resumed || today !== previous) && !(resumed && ios && config.current)) refresh();
       clearTimeout(timer);
       const midnight = new Date();
       midnight.setHours(24, 0, 0, 0);
@@ -450,14 +465,14 @@ function Fitness() {
       if (create) pendingCreates.current.set(key, requestId);
       await request(s, path, create ? { ...payload as object, requestId } : payload, verb);
       try {
-        await reload(s);
+        await reload(s, changedBy(path));
       } catch {
         if (!create) clear?.();
         throw new Error(create ? "Saved, but refresh failed. Retry the same entry to refresh safely." : "Changes saved. Refresh to update this screen.");
       }
       pendingCreates.current.delete(key);
       clear?.();
-      setNote("Saved.");
+      setNote(verb === "DELETE" ? "Deleted." : "Saved.");
     }, quiet);
   // After each question or entry, and on opening the tab: labels use tokens too.
   const aiOn = Boolean(data?.zepp?.ai);
@@ -559,7 +574,7 @@ function Fitness() {
         const selected = tab === name,
           color = selected ? c.accent : c.muted;
         return (
-          <Pressable
+          <Tap
             key={name}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
@@ -583,7 +598,7 @@ function Fitness() {
             >
               {name}
             </Label>
-          </Pressable>
+          </Tap>
         );
       })}
     </View>
@@ -637,7 +652,7 @@ function Fitness() {
                 </View>
                 {(busy || syncing || refreshing) && <ActivityIndicator color={c.accent} />}
                 {current && (
-                  <Pressable
+                  <Tap
                     accessibilityLabel="Refresh data"
                     onPress={refresh}
                     style={{
@@ -647,9 +662,9 @@ function Fitness() {
                     }}
                   >
                     <Icon name="Refresh" color={c.ink} />
-                  </Pressable>
+                  </Tap>
                 )}
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   accessibilityLabel="Settings"
                   onPress={() => navigate("Settings")}
@@ -660,7 +675,7 @@ function Fitness() {
                   }}
                 >
                   <Icon name="Settings" color={c.ink} />
-                </Pressable>
+                </Tap>
               </View>
               {!!note && (
                 <Label color={c.accent} bold>
