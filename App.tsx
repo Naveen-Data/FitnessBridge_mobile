@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -34,10 +34,12 @@ import {
   BluetoothReading,
   zone,
   localDate,
+  Week,
 } from "./src/data";
 import { Recovery, Today } from "./src/insights";
 import { ChatThread, Composer } from "./src/chat";
 import { streamChat } from "./src/stream";
+import { PlanCard } from "./src/plan";
 import { Chats } from "./src/chats";
 import { CoachCapture, Entry, EntryCard } from "./src/coach";
 import { readCache, writeCache } from "./src/cache";
@@ -50,7 +52,6 @@ import {
   Card,
   dark,
   Field,
-  fmt,
   grid,
   Icon,
   Label,
@@ -97,8 +98,10 @@ function Fitness() {
   }));
   const selectedDate = dates[tab];
   const [recoveryStart, setRecoveryStart] = useState<string>();
+  /** Nutrition was opened to log a weight. */
+  const [weighing, setWeighing] = useState(false);
   const setSelectedDate = (date: string) => setDates((current) => ({ ...current, [tab]: date }));
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);  // until the saved server is read
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
   const [note, setNote] = useState(""),
@@ -181,7 +184,8 @@ function Fitness() {
     }
   }
 
-  function navigate(to: Tab) {
+  function navigate(to: Tab, weigh = false) {
+    setWeighing(weigh);
     if (draftTab.current !== to) setDates((current) => ({ ...current, [to]: localDate() }));
     setRecoveryStart(undefined);
     setHanded(null);
@@ -348,10 +352,9 @@ function Fitness() {
   useEffect(() => {
     // Not through run(): the saved copy is on screen and stays usable while the server answers.
     void (async () => {
-      const saved = await storage.get("server");
-      if (!saved) return;
-      setRefreshing(true);
       try {
+        const saved = await storage.get("server");
+        if (!saved) return;
         const s: Server = JSON.parse(saved);
         await storage.set("server", saved).catch(() => undefined); // older versions let it into backups
         await connect(server(s.url, s.token), true);
@@ -480,12 +483,14 @@ function Fitness() {
       clear?.();
       setNote(verb === "DELETE" ? "Deleted." : "Saved.");
     }, quiet);
-  // After each question or entry, and on opening the tab: labels use tokens too.
+  // After each question, entry or drafted plan, and on opening the tab: labels use tokens too.
+  const [plansDrafted, setPlansDrafted] = useState(0);
+  const planDrafted = useCallback(() => setPlansDrafted((count) => count + 1), []);
   const aiOn = Boolean(data?.zepp?.ai);
   useEffect(() => {
     if (tab !== "Coach" || !aiOn || !config.current) return;
     request<AiUsage>(config.current, "ai/usage").then(setUsage, () => setUsage(null));
-  }, [tab, aiOn, messages, entry]);
+  }, [tab, aiOn, messages, entry, plansDrafted]);
   const saved = Boolean(data?.zepp?.chats);
   const loadChats = () => request<SavedChat[]>(config.current!, "chats").then(setChats, () => undefined);
   useEffect(() => {
@@ -600,6 +605,8 @@ function Fitness() {
               color={color}
               size={desktop ? 15 : width < 370 ? 9 : 10}
               bold
+              line
+              maxScale={1.3}
             >
               {name}
             </Label>
@@ -610,6 +617,7 @@ function Fitness() {
   );
   const today = (
     <Today
+      loadPlan={data?.zepp?.plans ? () => request<Week | null>(config.current!, "plans/approved") : undefined}
       data={data}
       syncing={syncing || refreshing}
       date={selectedDate}
@@ -656,7 +664,7 @@ function Fitness() {
             >
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <View style={{ flex: 1 }}>
-                  <Label size={32} bold>{tab}</Label>
+                  <Label size={32} bold line maxScale={1.6}>{tab}</Label>
                 </View>
                 {(busy || syncing || refreshing) && <ActivityIndicator color={c.accent} />}
                 {current && (
@@ -829,9 +837,9 @@ function Fitness() {
               ) : tab === "Recovery" ? (
                 <Recovery recoveryStart={recoveryStart} setRecoveryStart={setRecoveryStart} data={data} date={selectedDate} setDate={setSelectedDate} />
               ) : tab === "Training" ? (
-                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} review={(id, explain) => request(config.current!, `workouts/${id}/review?timeZone=${encodeURIComponent(zone())}&explain=${explain}`)} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} review={(id, explain) => request(config.current!, `workouts/${id}/review?timeZone=${encodeURIComponent(zone())}&explain=${explain}`)} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} loadPlan={data.zepp?.plans ? () => request<Week | null>(config.current!, "plans/approved") : undefined} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Nutrition weigh={weighing} draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
                   <View style={{ ...row, justifyContent: "flex-end" }}>
@@ -841,12 +849,12 @@ function Fitness() {
                   {history ? (
                     chats.some(({ id }) => id !== chatId) ? <View style={grid}><Chats chats={chats.filter(({ id }) => id !== chatId)} open={openChat} remove={deleteChat} /></View> : <Label muted>No earlier chats.</Label>
                   ) : <>
+                    {data.zepp?.ai && data.zepp.plans && !messages.length && !asking && config.current && <PlanCard server={config.current} zone={zone()} goals={data.goals} workouts={data.workouts} setGoal={() => navigate("Settings")} toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })} drafted={planDrafted} train={() => navigate("Training")} trained={data.workouts.some((workout) => workout.date === localDate() && !!workout.exercises?.length)} />}
                     <ChatThread messages={messages} asking={asking} draft={draft} send={(text) => ask(undefined, text)} report={ask} />
                     {entry && <View style={grid}><EntryCard key={JSON.stringify(entry)} entry={entry} data={data} save={save} done={() => setEntry(null)} change={handOver} /></View>}
                     {capturing && data.zepp?.capture && !entry && <CoachCapture key={capturing} start={capturing} close={() => setCapturing(null)} data={data} hear={packets(() => config.current!).hear} found={setEntry} label={(photos) => handOver({ kind: "label", photos })} ask={(text) => ask(undefined, text)} />}
                     {!messages.length && !asking && <>
                       {!data.zepp?.ai && <Label muted size={12}>AI is off on your server, so answers show your numbers only.</Label>}
-                      {aiOn && usage && <Label muted size={12}>AI used today: {`${usage.tokens && usage.tokens / usage.limit < 0.001 ? "under 0.1" : fmt((usage.tokens / usage.limit) * 100)}%`} of {fmt(usage.limit)} tokens.</Label>}
                     </>}
                   </>}
                 </>
@@ -854,7 +862,7 @@ function Fitness() {
             </ScrollView>
             {tab === "Coach" && data && !history && <>
               {!!error && <View style={{ paddingHorizontal: 16 }}><Label color={c.error} bold>{error}</Label></View>}
-              <Composer value={question} set={setQuestion} send={() => ask()} attach={data.zepp?.capture ? setCapturing : undefined} />
+              <Composer value={question} set={setQuestion} send={() => ask()} usage={aiOn ? usage : null} attach={data.zepp?.capture ? setCapturing : undefined} />
             </>}
           </KeyboardAvoidingView>
           {!desktop && <SafeAreaView edges={["bottom"]} style={{ backgroundColor: c.panel }}>{nav}</SafeAreaView>}

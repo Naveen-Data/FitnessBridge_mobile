@@ -4,9 +4,10 @@ import Svg, { Path } from "react-native-svg";
 
 /** Fixed colour per measurement, so it looks the same on every screen. */
 const lightHues = {
-  energy: "#f47230", steps: "#00b894", sleep: "#6a4ce2", heart: "#ec4647", hrv: "#ee7fac", weight: "#257de0",
-  protein: "#257de0", carbs: "#f2a600", fat: "#ee7fac", training: "#257de0",
-  deep: "#6a4ce2", core: "#00b894", rem: "#257de0", awake: "#f2a600",
+  // At least 3:1 on a white card, so bars and dots stay visible.
+  energy: "#e55f1b", steps: "#008f73", sleep: "#6a4ce2", heart: "#ec4647", hrv: "#d9508a", weight: "#257de0",
+  protein: "#257de0", carbs: "#b57a00", fat: "#d9508a", training: "#257de0",
+  deep: "#6a4ce2", core: "#008f73", rem: "#257de0", awake: "#b57a00",
 };
 const darkHues: typeof lightHues = {
   energy: "#e76624", steps: "#00a888", sleep: "#9887ef", heart: "#eb6263", hrv: "#e24d8b", weight: "#338ced",
@@ -87,6 +88,7 @@ export const icons = {
   More: "M4 12a1 1 0 102 0a1 1 0 10-2 0 M11 12a1 1 0 102 0a1 1 0 10-2 0 M18 12a1 1 0 102 0a1 1 0 10-2 0",
   Close: "M6 6l12 12 M18 6L6 18",
   Plus: "M12 5v14 M5 12h14",
+  Minus: "M5 12h14",
   Check: "M5 13l4.5 4.5L19 7",
   Down: "M6 9l6 6 6-6",
   Up: "M6 15l6-6 6 6",
@@ -120,6 +122,7 @@ export function Label({
   bold = false,
   muted = false,
   line = false,
+  maxScale,
 }: React.PropsWithChildren<{
   size?: number;
   color?: string;
@@ -127,10 +130,13 @@ export function Label({
   muted?: boolean;
   /** Keep to one line, shrinking the text if needed, so neighbours stay level. */
   line?: boolean;
+  /** How far the iPhone's text size may enlarge this. Only for places with a fixed width. */
+  maxScale?: number;
 }>) {
   const c = useContext(Theme);
   return (
     <Text
+      maxFontSizeMultiplier={maxScale}
       {...(line ? { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 } : {})}
       style={{
         color: color ?? (muted ? c.muted : c.ink),
@@ -303,7 +309,7 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
     {options.map(([key, title]) => {
       const selected = key === value;
       return <Tap key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
-        style={{ flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
+        style={{ flex: 1, alignItems: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
         <Label size={14} bold line color={selected ? c.onAccent : c.muted}>{title}</Label>
       </Tap>;
     })}

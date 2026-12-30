@@ -94,6 +94,7 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   </Card>
   <Card title={new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <View key={name} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}><Label size={12} muted line>{name}</Label></View>)}
       {Array.from({ length: blanks + days }, (_, i) => {
         const number = i - blanks + 1;
         const done = number > 0 && trained.has(today.slice(0, 8) + String(number).padStart(2, "0"));

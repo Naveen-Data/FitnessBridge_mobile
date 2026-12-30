@@ -51,6 +51,22 @@ final class WorkoutAlerts: NSObject, UNUserNotificationCenterDelegate, AVSpeechS
     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["workout"])
   }
 
+  /// Tells the wearer that the rest is over. iOS keeps the time, so it comes with the iPhone locked or the app asleep.
+  func restOver(in seconds: TimeInterval) {
+    let content = UNMutableNotificationContent()
+    content.title = "Rest over"
+    content.body = "Time for your next set."
+    content.categoryIdentifier = "startSet"
+    content.sound = .default
+    let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "rest", content: content, trigger: trigger))
+  }
+
+  func cancelRest() {
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["rest"])
+  }
+
   func send(_ phase: WorkoutMonitor.Phase, bpm: Int, manual: Bool) {
     let content = UNMutableNotificationContent()
     content.title = phase == .resting ? "Take a break" : manual ? "Ready for your next set" : "Back to your workout"

@@ -37,6 +37,7 @@ public final class FitnessHealthModule: Module {
     }
     AsyncFunction("startBreak") { () in MainActor.assumeIsolated { _ = WorkoutControl.startBreak() } }.runOnQueue(.main)
     AsyncFunction("startSet") { () in MainActor.assumeIsolated { _ = WorkoutControl.startSet() } }.runOnQueue(.main)
+    AsyncFunction("setRest") { (seconds: Int) in MainActor.assumeIsolated { WorkoutControl.setRest(seconds) } }.runOnQueue(.main)
     AsyncFunction("workoutStatus") { () -> [String: Any]? in
       guard var status = WorkoutMonitor.current?.summary(at: Date()) else { return nil }
       MainActor.assumeIsolated {

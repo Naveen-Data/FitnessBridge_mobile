@@ -100,20 +100,42 @@ export function matched(workout: Workout, all: Workout[]) {
     Math.abs(Number(other.activityData?.distanceKm) - km) < km * 0.1);
 }
 
+/** Seconds. Anything shorter is a slip of the finger, not a set. */
+export const MIN_SET = 5;
 /** Which timed set a "Set done" belongs to: the first finished one not used yet, so sets timed with the
- * Action button can be matched afterwards. Under five seconds is a slip of the finger. */
+ * Action button can be matched afterwards. */
 export function nextPeriod(status: { phase: string; manual?: boolean; periods: { work: number }[] }, used: number[]) {
   const last = status.periods.length - 1;
   // Heart rate splits a set by itself in the older mode, so there only the latest one is certain.
   if (!status.manual) return status.phase === "resting" && !used.includes(last) ? last : null;
   const from = Math.max(-1, ...used) + 1, until = status.phase === "working" ? last : last + 1;
-  const found = status.periods.findIndex((period, n) => n >= from && n < until && period.work >= 5);
+  const found = status.periods.findIndex((period, n) => n >= from && n < until && period.work >= MIN_SET);
   return found < 0 ? null : found;
 }
 
 /** Last night is missing in the morning. Zepp only has it once its own app has synced with the band. */
 export const awaitingBand = (sleep: number | null | undefined, zeppOk: boolean | undefined, hour: number) =>
   sleep == null && zeppOk === true && hour >= 5 && hour < 15;
+
+/** Where a number usually falls: its average, one standard deviation either way. Under a week of days says nothing. */
+export function usual(values: number[]): [number, number] | null {
+  if (values.length < 7) return null;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const spread = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+  return [Math.round(mean - spread), Math.round(mean + spread)];
+}
+/** "Lower than your usual 62 to 92 ms" */
+export function besideUsual(value: number | null | undefined, range: [number, number] | null, unit = "") {
+  if (value == null || !range) return "";
+  const text = `${range[0]} to ${range[1]}${unit && " " + unit}`, rounded = Math.round(value);
+  return rounded < range[0] ? "Lower than your usual " + text : rounded > range[1] ? "Higher than your usual " + text : "In your usual range, " + text;
+}
+/** Five whole hours that cover this stretch of time, evenly apart. */
+export function hourTicks(from: number, to: number) {
+  const start = new Date(from).setMinutes(0, 0, 0);
+  const step = Math.max(1, Math.ceil((to - start) / 4 / 3600000)) * 3600000;
+  return [0, 1, 2, 3, 4].map((index) => start + index * step);
+}
 
 const day = (date: string) => new Date(date + "T12:00:00Z");
 /** The Monday of that date's week. */

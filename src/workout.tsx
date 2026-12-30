@@ -32,15 +32,33 @@ export function useWorkout() {
   };
 }
 
+/** The heart-rate limits this activity was last started with. */
+async function savedLimits(activity: ActivityType) {
+  const [high, low, gps] = ((await storage.get("limits_" + activity)) || "160,110").split(",");
+  return { high, low, gps: gps ? gps === "1" : activity === "running" || activity === "cycling" };
+}
+/** Start without the form, with the limits used last. */
+export async function beginWorkout(activity: ActivityType) {
+  const limits = await savedLimits(activity);
+  await startWorkout(activity, Math.round(Number(limits.high)) || 0, Math.round(Number(limits.low)) || 0, limits.gps);
+}
+
 type Props = {
   activity: ActivityType;
   workout: ReturnType<typeof useWorkout>;
   onStart: () => void;
+  /** A planned workout above already has the main start button. */
+  quiet?: boolean;
+  /** Takes the place of the plain timer and its buttons. */
+  panel?: React.ReactNode;
   onEnd: (last: WorkoutStatus | null) => void;
+  /** The link that shows or hides the settings under the start button. */
+  options: React.ReactNode;
+  optionsOpen: boolean;
 };
 
 /** Live heart-rate strip inside the session form. Limits are remembered per activity. */
-export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
+export function WorkoutControls({ activity, workout, onStart, onEnd, panel, quiet, options, optionsOpen }: Props) {
   const c = React.useContext(Theme);
   const [limits, setLimits] = useState({ high: "160", low: "110", gps: false });
   const [message, setMessage] = useState("");
@@ -49,11 +67,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
 
   useEffect(() => {
     let current = true;
-    void storage.get("limits_" + activity).then((saved) => {
-      const [high, low, gps] = (saved || "160,110").split(",");
-      const outdoor = activity === "running" || activity === "cycling";
-      if (current) setLimits({ high, low, gps: gps ? gps === "1" : outdoor });
-    });
+    void savedLimits(activity).then((saved) => { if (current) setLimits(saved); });
     return () => { current = false; };
   }, [activity]);
 
@@ -70,13 +84,15 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
   }
 
   const lost = status && (status.signalAge === undefined || status.signalAge > 10);
+  // Finding the strap takes a while at first; only after that is something wrong.
+  const looking = status && !status.problem && status.signalAge === undefined && status.workSeconds + status.restSeconds < 30;
   return <>
     {status ? <>
-      <Label size={40} bold color={c.accent}>{status.manual && !status.periods.length ? "Ready " : status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>
-      <Label bold color={lost ? c.error : c.ink}>
-        {status.problem ?? (status.signalAge === undefined ? "Connecting to the strap…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
+      {panel ?? <Label size={40} bold color={c.accent}>{status.manual && !status.periods.length ? "Ready " : status.phase === "resting" ? "Rest " : "Work "}{clock(status.phaseSeconds)}</Label>}
+      <Label bold color={looking ? c.muted : lost ? c.error : c.ink}>
+        {status.problem ?? (looking ? "Connecting to the strap…" : status.signalAge === undefined ? "Strap not found yet, still looking…" : lost ? "Reconnecting to the strap…" : status.bpm + " bpm")}
       </Label>
-      <Label muted>Working {clock(status.workSeconds)} · Resting {clock(status.restSeconds)}</Label>
+      {!panel && <Label muted>Working {clock(status.workSeconds)} · Resting {clock(status.restSeconds)}</Label>}
       <Label bold>
         {[
           clock(status.workSeconds + status.restSeconds),
@@ -87,17 +103,18 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
         ].filter(Boolean).join("  ·  ")}
       </Label>
       {!!status.routeProblem && <Label color={c.error}>{status.routeProblem}</Label>}
-      {status.phase === "working"
+      {!panel && (status.phase === "working"
         ? <Button title={status.manual ? "Stop set" : "Start break"} action={() => void workout.startBreak()} />
-        : status.manual && <Button title="Start set" action={() => void workout.startSet()} />}
+        : status.manual && <Button title="Start set" action={() => void workout.startSet()} />)}
       <Button title="End workout" secondary action={() => confirm("End this workout?", "End workout", () => void workout.end().then(onEnd))} />
     </> : <>
-      <Button title="Start workout" action={() => void start()} />
-      <View style={{ ...row, justifyContent: "space-between" }}>
+      <Button title="Start workout" secondary={quiet} action={() => void start()} />
+      {options}
+      {optionsOpen && <View style={{ ...row, justifyContent: "space-between" }}>
         <View style={{ flex: 1 }}><Label size={13} muted>{activity === "strength" ? "Remind me to rest" : "Break"} at {limits.high || 0} bpm, back at {limits.low || 0} · GPS {limits.gps ? "on" : "off"}</Label></View>
         <Link icon={alertsOpen ? "Check" : "Edit"} title={alertsOpen ? "Done" : "Change"} action={() => setAlertsOpen(!alertsOpen)} />
-      </View>
-      {alertsOpen && <>
+      </View>}
+      {optionsOpen && alertsOpen && <>
         <View style={{ ...row, alignItems: "flex-start" }}>
           <View style={{ flex: 1 }}><Field title="Break at (bpm)" value={limits.high} set={(high) => setLimits({ ...limits, high })} number /></View>
           <View style={{ flex: 1 }}><Field title="Back at (bpm)" value={limits.low} set={(low) => setLimits({ ...limits, low })} number /></View>

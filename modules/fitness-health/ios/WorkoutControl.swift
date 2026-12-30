@@ -17,6 +17,20 @@ public enum WorkoutControl {
 
   @MainActor static let route = RouteRecorder()
 
+  /// Planned seconds of rest after a set; 0 for no alert.
+  @MainActor private static var restGoal: TimeInterval = 0
+  @MainActor static func setRest(_ seconds: Int) {
+    restGoal = TimeInterval(seconds)
+    timeRest()
+  }
+  /// Runs on every start and stop of a set, so the Lock Screen buttons count too.
+  @MainActor private static func timeRest() {
+    WorkoutAlerts.shared.cancelRest()
+    guard restGoal > 0, let monitor = WorkoutMonitor.current, monitor.manual, monitor.phase == .resting, monitor.set > 0 else { return }
+    let left = monitor.phaseStart.addingTimeInterval(restGoal).timeIntervalSinceNow
+    if left >= 1 { WorkoutAlerts.shared.restOver(in: left) }
+  }
+
   private struct Saved: Codable { let at: Date; let monitor: WorkoutMonitor; let track: RouteRecorder.Track? }
   private static let file = URL.applicationSupportDirectory.appending(path: "running-workout.json")
   @MainActor private static var savedAt = Date.distantPast
@@ -27,6 +41,8 @@ public enum WorkoutControl {
     guard let monitor = WorkoutMonitor.current else {
       try? FileManager.default.removeItem(at: file)
       LiveSet.end()
+      restGoal = 0
+      timeRest()
       return
     }
     guard Date().timeIntervalSince(savedAt) >= seconds else { return }
@@ -97,6 +113,7 @@ public enum WorkoutControl {
 
   @MainActor private static func changed() {
     save()
+    timeRest()
     showButton()
   }
 
