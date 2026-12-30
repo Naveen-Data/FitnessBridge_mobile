@@ -1,6 +1,6 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { activityLine, bestEffort, effort, matched, nextPeriod, records, splits, streak, week, weekOf } from "../src/metrics.ts";
+import { activityLine, awaitingBand, bestEffort, effort, matched, nextPeriod, records, splits, streak, week, weekOf } from "../src/metrics.ts";
 import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
 import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
 
@@ -59,5 +59,9 @@ assert.deepEqual(
   [nextPeriod(timed("resting"), []), nextPeriod(timed("working", 30), []), nextPeriod(timed("resting", 30), []), nextPeriod(timed("resting", 30), [0]),
     nextPeriod(timed("resting", 30, 2, 40), [0]), nextPeriod(timed("working", 30, 40, 9), [0]), nextPeriod({ ...timed("resting", 30, 40), manual: false }, [])],
   [null, null, 0, null, 2, 1, 1],
+);
+assert.deepEqual(
+  [awaitingBand(null, true, 9), awaitingBand(undefined, true, 5), awaitingBand(443, true, 9), awaitingBand(null, false, 9), awaitingBand(null, true, 1), awaitingBand(null, true, 15)],
+  [true, true, false, false, false, false],
 );
 console.log("metrics ok");

@@ -170,7 +170,7 @@ The checks run natively, so they continue with the screen locked. The running wo
 
 ## Sync Zepp, Apple Health and the Helio Strap
 
-The server fetches from Zepp every 10 minutes once deployed. Zepp only has new readings after the Zepp app has synced with the strap.
+The server fetches from Zepp every 10 minutes once deployed. Zepp only has new readings after the Zepp app has synced with the strap. Until last night's sleep arrives, **Today** says so in the morning and has an **Open Zepp** button. Coming back to FitnessBridge syncs again.
 
 **When the Zepp token expires**, the app shows a notice. Paste a new token under **Settings → Zepp**, which also says where to find it, and tap **Check and save**. The server needs no restart.
 
