@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { startBreak, startSet, startWorkout, stopWorkout, workoutStatus, WorkoutStatus } from "../health";
 import { ActivityType, storage } from "./data";
 import { View } from "react-native";
-import { Button, Field, Label, Link, row, Theme } from "./ui";
+import { Button, confirm, Field, Label, Link, row, Theme } from "./ui";
 
 export const clock = (seconds: number) => Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 
@@ -90,7 +90,7 @@ export function WorkoutControls({ activity, workout, onStart, onEnd }: Props) {
       {status.phase === "working"
         ? <Button title={status.manual ? "Stop set" : "Start break"} action={() => void workout.startBreak()} />
         : status.manual && <Button title="Start set" action={() => void workout.startSet()} />}
-      <Button title="End workout" secondary action={() => void workout.end().then(onEnd)} />
+      <Button title="End workout" secondary action={() => confirm("End this workout?", "End workout", () => void workout.end().then(onEnd))} />
     </> : <>
       <Button title="Start workout" action={() => void start()} />
       <View style={{ ...row, justifyContent: "space-between" }}>

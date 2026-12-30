@@ -143,6 +143,7 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
   private var observers: [HKObserverQuery] = []
   private var queuedObservers: Set<Metric> = []
   private var rerun: Set<Metric> = []
+  private var zeppCheck: (server: [String], at: Date, task: Task<Date?, Never>)?
 
   func startObservers() {
     guard observers.isEmpty, let config = Keychain.load(), config.enabled else { return }
@@ -216,6 +217,7 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
   func syncAll() async throws -> String {
     guard let config = Keychain.load() else { throw SyncError("Connect the server first.") }
     var firstError: Error?
+    zeppCheck = nil  // ask afresh, once for all the metrics below
     for metric in Metric.allCases {
       do {
         _ = try await serial.run(metric.rawValue) { () async throws -> (uploaded: Int, complete: Bool) in
@@ -251,7 +253,7 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
     var from: Date?
     if metric.coveredByZepp {
       // Zepp is working: upload nothing and leave the position for a later failure.
-      guard let failure = await zeppFailureStart(expected, observer: observer) else { return (0, true) }
+      guard let failure = await sharedZeppFailureStart(expected, observer: observer) else { return (0, true) }
       from = failure
     }
     var stored = storedAnchor(metric, url: expected.url)
@@ -273,6 +275,17 @@ private final class SyncRedirectBlocker: NSObject, URLSessionTaskDelegate {
       stored = page.next
       if !hasMore { return (uploaded, true) }
     }
+  }
+
+  /// One answer serves every metric for a minute, as observers tend to fire together.
+  private func sharedZeppFailureStart(_ config: SyncConfig, observer: Bool) async -> Date? {
+    let server = [config.url, config.token]
+    if let zeppCheck, zeppCheck.server == server, Date().timeIntervalSince(zeppCheck.at) < 60 {
+      return await zeppCheck.task.value
+    }
+    let task = Task { await self.zeppFailureStart(config, observer: observer) }
+    zeppCheck = (server, Date(), task)
+    return await task.value
   }
 
   /// Where the Apple Health backup starts, or nil while Zepp is working. It begins the

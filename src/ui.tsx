@@ -1,5 +1,5 @@
 import React, { createContext, useContext } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, PressableProps, StyleProp, Text, TextInput, View, ViewStyle } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 /** Fixed colour per measurement, so it looks the same on every screen. */
@@ -171,25 +171,42 @@ export function Card({
     </View>
   );
 }
+/** A Pressable that dims while pressed, as Button does. */
+export function Tap({ style, ...props }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) {
+  return <Pressable {...props} style={({ pressed }) => [style, pressed && { opacity: 0.55 }]} />;
+}
+/** Asks before something that cannot be undone. */
+export function confirm(title: string, action: string, run: () => void, message?: string) {
+  if (Platform.OS === "web") {
+    if (window.confirm([title, message].filter(Boolean).join("\n"))) run();
+    return;
+  }
+  Alert.alert(title, message, [{ text: "Cancel", style: "cancel" }, { text: action, style: "destructive", onPress: run }]);
+}
 export function Button({
   title,
   action,
   secondary = false,
+  selected,
   icon,
 }: {
   title: string;
   action: () => void;
   secondary?: boolean;
+  /** For one of several choices: filled when chosen, and VoiceOver says which. */
+  selected?: boolean;
   /** Shown instead of the title, which VoiceOver still reads. Only for actions the picture makes obvious. */
   icon?: keyof typeof icons;
 }) {
   const busy = useContext(Busy),
     c = useContext(Theme),
     fail = useContext(Fail);
+  if (selected !== undefined) secondary = !selected;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
+      accessibilityState={{ selected, disabled: busy }}
       disabled={busy}
       onPress={() => {
         try {
@@ -285,10 +302,10 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
   return <View accessibilityRole="tablist" style={{ flexDirection: "row", backgroundColor: c.soft, borderRadius: 13, padding: 3 }}>
     {options.map(([key, title]) => {
       const selected = key === value;
-      return <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
+      return <Tap key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
         style={{ flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
         <Label size={14} bold line color={selected ? c.onAccent : c.muted}>{title}</Label>
-      </Pressable>;
+      </Tap>;
     })}
   </View>;
 }
@@ -302,7 +319,7 @@ export function Waiting({ text }: { text: string }) {
 /** A quiet text button, or a bare icon. */
 export function Link({ title, action, icon }: { title: string; action: () => void; icon?: keyof typeof icons }) {
   const c = useContext(Theme), busy = useContext(Busy);
-  return <Pressable accessibilityRole="button" accessibilityLabel={title} hitSlop={8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Pressable>;
+  return <Tap accessibilityRole="button" accessibilityLabel={title} hitSlop={8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Tap>;
 }
 export function Dot({ hue }: { hue: Hue }) {
   const c = useContext(Theme);
@@ -311,11 +328,11 @@ export function Dot({ hue }: { hue: Hue }) {
 /** A labelled number; the dot carries the measurement's colour. */
 export function Tile({ title, value, unit = "", hue, action }: { title: string; value: string; unit?: string; hue: Hue; action?: () => void }) {
   const c = useContext(Theme);
-  return <Pressable accessibilityRole={action ? "button" : undefined} accessibilityLabel={`${title} ${value} ${unit}`} disabled={!action} onPress={action}
+  return <Tap accessibilityRole={action ? "button" : undefined} accessibilityLabel={`${title} ${value} ${unit}`} disabled={!action} onPress={action}
     style={{ backgroundColor: c.panel, borderRadius: 18, padding: 15, gap: 6, flexGrow: 1, flexBasis: "28%", minWidth: 96 }}>
     <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><View style={{ flexShrink: 1 }}><Label muted size={13} bold line>{title}</Label></View></View>
     <Label size={22} bold line>{value}{!!unit && <Label muted size={13}> {unit}</Label>}</Label>
-  </Pressable>;
+  </Tap>;
 }
 /** A target bar: name and numbers above, coloured fill below. */
 export function Bar({ title, text, share, hue }: { title: string; text: string; share: number; hue: Hue }) {
