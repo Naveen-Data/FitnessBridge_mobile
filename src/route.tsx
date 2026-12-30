@@ -1,18 +1,20 @@
 import React, { useState } from "react";
 import { Image, Share } from "react-native";
 import { routeImage } from "../health";
+import { savedTargets } from "./progress";
 import { Workout } from "./data";
-import { Button, fmt, Label } from "./ui";
+import { Button, Label } from "./ui";
+import { clockText, summary } from "./metrics";
 
 function stats(workout: Workout) {
   const km = Number(workout.activityData?.distanceKm) || 0;
-  const minutes = workout.duration || 0;
+  const main = summary(workout);
+  const minutes = main ? main.seconds / 60 : workout.duration || 0;
   const heart = workout.activityData?.averageHeartRate;
-  const pace = km && minutes ? Math.round((minutes * 60) / km) : 0;
   return [
     km ? km.toFixed(2) + " km" : "",
-    minutes ? fmt(minutes) + " min" : "",
-    pace ? Math.floor(pace / 60) + ":" + String(pace % 60).padStart(2, "0") + " /km" : "",
+    minutes ? clockText(minutes * 60) : "",
+    main?.pace ? main.pace + " /km" : "",
     heart ? heart + " bpm avg" : "",
   ].filter(Boolean).join("  ·  ");
 }
@@ -24,7 +26,9 @@ export function RouteMap({ workout }: { workout: Workout }) {
   async function show() {
     setMessage("Drawing the map…");
     try {
-      setUri(await routeImage([workout.route as number[][]], workout.name, stats(workout)));
+      // The maximum set under Training, Progress, decides where each zone begins.
+      const maxHr = Number((await savedTargets()).maxHr) || 0;
+      setUri(await routeImage([workout.route as number[][]], workout.name, stats(workout), maxHr));
       setMessage("");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Could not draw the map.");

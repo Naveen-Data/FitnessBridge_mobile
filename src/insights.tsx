@@ -461,6 +461,21 @@ export function Today({
 }
 
 /** The coach's numbers, one short line or bar each. */
+/** One measurement: the number large, then how it moved over the last seven days. */
+function Figure({ item, hue, days }: { item: NonNullable<CoachReply["sections"]>[number]["rows"][number]; hue: Hue; days: number | null }) {
+  const c = useContext(Theme);
+  const top = Math.max(0, ...(item.trend ?? []).map((value) => value ?? 0));
+  return <View style={{ flexGrow: 1, flexBasis: 120, gap: 6, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
+    <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><Label muted size={12}>{item.label}</Label></View>
+    <Label bold size={20}>{item.value}</Label>
+    {!!(item.change || item.goal) && <Label muted size={12}>{[item.goal && `of ${item.goal}`, item.change === "same" ? "no change" : item.change].filter(Boolean).join(" · ")}</Label>}
+    {days != null && <Label muted size={12}>{days} of 7 days</Label>}
+    {top > 0 && <View accessibilityLabel={`${item.label}, last 7 days`} style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 32 }}>
+      {item.trend!.map((value, index) => <View key={index} style={{ flex: 1, borderRadius: 2, height: value ? Math.max(3, (value / top) * 32) : 2, backgroundColor: value ? c.hue[hue] : c.border }} />)}
+    </View>}
+    {item.share != null && <View style={{ height: 5, borderRadius: 3, backgroundColor: c.panel }}><View style={{ height: 5, borderRadius: 3, backgroundColor: c.hue[hue], width: `${Math.min(100, item.share * 100)}%` }} /></View>}
+  </View>;
+}
 export function CoachReview({ reply }: { reply: CoachReply }) {
   const c = useContext(Theme);
   if (!reply.sections) return <Label>{reply.text}</Label>;
@@ -473,21 +488,9 @@ export function CoachReview({ reply }: { reply: CoachReply }) {
         <Label bold>{section.title}</Label>
         {reply.weekly && section.days > 0 && <Label muted size={12}>{section.days} of 7 days</Label>}
       </View>
-      {section.rows.map((item) => item.goal
-        ? <Bar key={item.key} title={item.label} text={`${item.value.split(" ")[0]} / ${item.goal}`} share={item.share ?? 0} hue={hueOf(item.key)} />
-        : <View key={item.key} style={{ ...row, justifyContent: "space-between" }}>
-          <View style={{ ...row, gap: 8, flexShrink: 1 }}>
-            <Dot hue={hueOf(item.key)} />
-            <View style={{ flexShrink: 1 }}>
-              <Label size={14}>{item.label}</Label>
-              {reply.weekly && item.days !== section.days && <Label muted size={12}>{item.days} of 7 days</Label>}
-            </View>
-          </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Label bold>{item.value}</Label>
-            {!!item.change && <Label muted size={12}>{item.change === "same" ? "no change" : item.change}</Label>}
-          </View>
-        </View>)}
+      <View style={grid}>
+        {section.rows.map((item) => <Figure key={item.key} item={item} hue={hueOf(item.key)} days={reply.weekly && item.days !== section.days ? item.days : null} />)}
+      </View>
       {!!section.note && <Label muted size={12}>{section.note}</Label>}
     </View>)}
   </>;

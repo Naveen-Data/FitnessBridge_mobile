@@ -8,7 +8,7 @@ interface HealthModule {
   configureSync(url:string,token:string,enabled:boolean,anchors:Record<string,string>):Promise<string|null>
   syncNow():Promise<string>
   startWorkout(activity:string,high:number,low:number,gps:boolean):Promise<void>
-  routeImage(routes:number[][][],title:string,stats:string):Promise<string>
+  routeImage(routes:number[][][],title:string,stats:string,maxHeartRate:number):Promise<string>
   startBreak():Promise<void>
   startSet():Promise<void>
   workoutStatus():Promise<WorkoutStatus|null>
@@ -35,7 +35,7 @@ export function onHealthSynced(callback:()=>void): () => void {
   return () => subscription.remove()
 }
 export const startWorkout = (activity:string,high:number,low:number,gps:boolean) => health().startWorkout(activity,high,low,gps)
-export const routeImage = (routes:number[][][],title:string,stats:string) => health().routeImage(routes,title,stats)
+export const routeImage = (routes:number[][][],title:string,stats:string,maxHeartRate=0) => health().routeImage(routes,title,stats,maxHeartRate)
 export const startBreak = () => health().startBreak()
 export const startSet = () => health().startSet()
 export const workoutStatus = () => optionalHealth()?.workoutStatus() ?? Promise.resolve(null)

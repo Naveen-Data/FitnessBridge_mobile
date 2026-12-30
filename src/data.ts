@@ -101,7 +101,7 @@ export type WorkoutReview = { summary: string; sections: { title: string; lines:
 /** A coach reply. Older servers send only the text. */
 export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
-  sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number }[] }[];
+  sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number; trend?: (number | null)[] }[] }[];
 };
 export type ZeppChart = { kind: "zepp_stress" | "zepp_training_load"; date: string; avg_stress?: number; max_stress?: number; min_stress?: number; zone_percentages?: Record<string, number>; readings?: { time: number; value: number }[]; atl?: number; ctl?: number; tsb?: number; weekly_load?: number; optimal_min?: number; optimal_max?: number; trimp?: number };
 export type PhysiologyPoint = { metric: "hrv" | "restingHeartRate" | "sleep"; date: string; start: string; end: string; value: number | null; stage: string | null };

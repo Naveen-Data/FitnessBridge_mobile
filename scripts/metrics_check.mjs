@@ -1,6 +1,6 @@
 // node scripts/metrics_check.mjs
 import assert from "node:assert/strict";
-import { activityLine, awaitingBand, bestEffort, effort, matched, nextPeriod, records, splits, streak, week, weekOf } from "../src/metrics.ts";
+import { activityLine, awaitingBand, bestEffort, effort, matched, nextPeriod, records, splits, streak, summary, week, weekOf } from "../src/metrics.ts";
 import { facts, joinSpeech, per100, plateFrom, productCode } from "../src/foods.ts";
 import { heardMeasures, heardSets, typedWhen } from "../src/stats.ts";
 
@@ -65,3 +65,9 @@ assert.deepEqual(
   [true, true, false, false, false, false],
 );
 console.log("metrics ok");
+
+// Today's-run shape: 14.7 min in all, 864 s of it moving. Time and pace come from the same clock.
+const outing = { duration: 14.7, activityData: { distanceKm: 2.04 }, route: [[0, 0, 0, 92, 0], [0, 0.0183, 864, 176, 6]] };
+assert.deepEqual([summary(outing).seconds, summary(outing).pace], [864, "7:04"]);
+assert.equal(summary({ duration: 30, activityData: { distanceKm: 5 } }).pace, "6:00");
+assert.equal(summary({ duration: 30, activityData: {} }), null);

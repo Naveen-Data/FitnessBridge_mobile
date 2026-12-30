@@ -29,9 +29,9 @@ public final class FitnessHealthModule: Module {
         }
       }
     }
-    AsyncFunction("routeImage") { (routes: [[[Double]]], title: String, stats: String, promise: Promise) in
+    AsyncFunction("routeImage") { (routes: [[[Double]]], title: String, stats: String, maxHeartRate: Double, promise: Promise) in
       Task {
-        do { promise.resolve(try await RouteImage.make(routes: routes, title: title, stats: stats).absoluteString) }
+        do { promise.resolve(try await RouteImage.make(routes: routes, title: title, stats: stats, maxHeartRate: maxHeartRate).absoluteString) }
         catch { promise.reject("ROUTE", syncMessage(error)) }
       }
     }

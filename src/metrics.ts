@@ -45,6 +45,24 @@ export function splits(workout: Workout) {
   return result;
 }
 
+/** Distance, time and pace of a session, from one clock so that the three always agree. Null without a distance. */
+export function summary(workout: Workout) {
+  const data = workout.activityData || {};
+  const km = Number(data.distanceKm) || 0;
+  if (!km) return null;
+  // Recorded routes count only time spent moving, which is what the saved pace uses.
+  const moving = timed(workout.route) ? workout.route[workout.route.length - 1][2] : Number(data.movingMin) * 60 || 0;
+  const seconds = moving || (workout.duration || 0) * 60;
+  return {
+    km, seconds, moving: moving > 0,
+    pace: data.averagePace ? String(data.averagePace) : seconds ? clockText(seconds / km) : "",
+    bpm: Number(data.averageHeartRate) || 0,
+  };
+}
+
+/** Heart rate along a recorded route, as [moving seconds, bpm]. */
+export const heartTrace = (workout: Workout) => (timed(workout.route) ? workout.route.filter((point) => point[3]).map((point) => [point[2], point[3]]) : []);
+
 /** Fastest moving time over any stretch of this length, in seconds. */
 export function bestEffort(workout: Workout, km: number) {
   const route = workout.route;

@@ -6,7 +6,7 @@ import { DatePicker, History, workoutLine } from "./insights";
 import { clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
 import { bodyweightMove, canMerge, heardMeasures, heardSets, oneSided, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
-import { activityLine, effort, nextPeriod } from "./metrics";
+import { activityLine, clockText, effort, nextPeriod, summary } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
 import { Review } from "./review";
@@ -20,6 +20,24 @@ export type Save = (
   quiet?: boolean,
 ) => void;
 type Props = { data: Snapshot; save: Save };
+
+/** The numbers of one saved session: for a distance, the four that matter large and the rest on request. */
+function SessionNumbers({ workout }: { workout: Workout }) {
+  const [more, setMore] = useState(false);
+  const main = summary(workout);
+  const shown = main ? ["distanceKm", "averagePace", "averageHeartRate", "movingMin", "durationMin", "averageSpeedKph"] : [];
+  const rest = Object.entries(workout.activityData || {}).filter(([name, value]) => !shown.includes(name) && value != null && value !== "").map(([name, value]) => [name, ...activityLine(name, value)]);
+  // The whole session, pauses included, where that differs from the moving time above.
+  if (main && workout.duration && Math.abs(workout.duration * 60 - main.seconds) >= 1) rest.unshift(["total", "Total time", clockText(workout.duration * 60)]);
+  return <>
+    {main && <View style={{ ...row, flexWrap: "wrap", rowGap: 10 }}>
+      {[["Distance", main.km.toFixed(2) + " km"], [main.moving ? "Moving time" : "Time", main.seconds ? clockText(main.seconds) : "—"], ["Pace", main.pace ? main.pace + " /km" : "—"], ["Heart rate", main.bpm ? main.bpm + " bpm" : "—"]].map(([title, text]) =>
+        <View key={title} style={{ width: "46%", gap: 2 }}><Label size={12} muted>{title}</Label><Label bold size={20}>{text}</Label></View>)}
+    </View>}
+    {!!main && !!rest.length && <Link title={more ? "Less" : "More"} action={() => setMore(!more)} />}
+    {(!main || more) && rest.map(([name, title, text]) => <View key={name} style={{ ...row, justifyContent: "space-between" }}><Label size={13} muted>{title}</Label><Label size={13}>{text}</Label></View>)}
+  </>;
+}
 export type DatedProps = Props & { draftTabRef: React.MutableRefObject<"Nutrition" | "Training" | null>; date: string; setDate: (date: string) => void };
 export function numeric(input: string) {
   const text = input.trim().replace(",", ".");
@@ -747,12 +765,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
             <Label muted size={13}>{exercise.sets.map((set) => setText(set) + (set.setType && set.setType !== "normal" ? " (" + set.setType.replace("_", " ") + ")" : "")).join("  ·  ")}</Label>
           </View>)}
           {!!volumeOf(workout.exercises || []) && <Label size={13}>Volume: {fmt(volumeOf(workout.exercises || []))} kg</Label>}
-          {Object.entries(workout.activityData || {}).filter(([, value]) => value != null && value !== "").map(([name, value]) => {
-            const [title, text] = activityLine(name, value);
-            return <View key={name} style={{ ...row, justifyContent: "space-between" }}><Label size={13} muted>{title}</Label><Label size={13}>{text}</Label></View>;
-          })}
-          {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
+          <SessionNumbers workout={workout} />
           <SessionExtras workout={workout} all={data.workouts} />
+          {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
           {data.zepp?.review && workoutId !== null && !!workout.exercises?.length && <Review workout={workout} load={review} ai={!!data.zepp.ai} />}
           {!!workout.sources && workout.sources.length > 1 && <Label muted size={12}>Combined from {workout.sources.map((source) => ({ zepp: "Zepp", fitnessbridge: "FitnessBridge", apple_health: "Apple Health" })[source]).join(" and ")}</Label>}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
