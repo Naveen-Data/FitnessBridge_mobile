@@ -1,14 +1,22 @@
 import React, { useContext, useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Linking, Platform, Pressable, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Workout } from "./data";
+import { awaitingBand } from "./metrics";
 import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile } from "./ui";
 
 const hues: Record<HistoryKey, Hue> = {
   calories: "energy", protein: "protein", carbs: "carbs", fat: "fat", fiber: "steps",
   sleep: "sleep", hrv: "hrv", restingHeartRate: "heart", weight: "weight", volume: "training",
 };
+/** Zepp publishes no link of its own, so after the likely ones comes its App Store page, which has an Open button. */
+async function openZepp() {
+  for (const link of ["zepp://", "amazfit://", "huami://", "https://apps.apple.com/app/id1127269366"]) {
+    try { return void await Linking.openURL(link); } catch { /* no app answers to it */ }
+  }
+}
+
 /** "4:52 PM · 133 min · 1,153 kcal" */
 export const workoutLine = (workout: Workout) => [
   workout.startedAt && new Date(workout.startedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
@@ -395,12 +403,14 @@ export function Today({
   data,
   open,
   last,
+  syncing,
   date,
   setDate,
 }: {
   data?: Snapshot;
   open: (tab: "Recovery" | "Nutrition" | "Training" | "Coach" | "Settings") => void;
   last: string;
+  syncing: boolean;
   date: string;
   setDate: (date: string) => void;
 }) {
@@ -415,6 +425,11 @@ export function Today({
   return (
     <>
       <DatePicker value={date} set={setDate} />
+      {!syncing && date === localDate() && awaitingBand(day?.sleep, data.zepp?.ok, new Date().getHours()) && <View style={grid}><Card>
+        {title("Waiting for last night’s data")}
+        <Label muted>Your band has not synced with Zepp yet. Open Zepp, let it sync, then come back. This page updates by itself.</Label>
+        <Button title="Open Zepp" action={() => void openZepp()} />
+      </Card></View>}
       <View style={grid}><Card>
         <View style={{ ...row, justifyContent: "space-between" }}>{title("Food")}<Link icon="Plus" title="Log food" action={() => open("Nutrition")} /></View>
         <FoodSummary data={data} date={date} />

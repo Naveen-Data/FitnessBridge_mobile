@@ -93,6 +93,10 @@ export function nextPeriod(status: { phase: string; manual?: boolean; periods: {
   return found < 0 ? null : found;
 }
 
+/** Last night is missing in the morning. Zepp only has it once its own app has synced with the band. */
+export const awaitingBand = (sleep: number | null | undefined, zeppOk: boolean | undefined, hour: number) =>
+  sleep == null && zeppOk === true && hour >= 5 && hour < 15;
+
 const day = (date: string) => new Date(date + "T12:00:00Z");
 /** The Monday of that date's week. */
 export function weekOf(date: string) {

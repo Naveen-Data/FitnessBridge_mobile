@@ -591,6 +591,7 @@ function Fitness() {
   const today = (
     <Today
       data={data}
+      syncing={syncing || refreshing}
       date={selectedDate}
       setDate={setSelectedDate}
       open={navigate}
