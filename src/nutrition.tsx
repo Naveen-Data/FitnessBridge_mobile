@@ -12,6 +12,8 @@ import { readMealDraft, writeMealDraft } from "./cache";
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
   /** Handed over from the Coach: foods to change before logging, or photos of a packet. */
   incoming?: { mealType?: MealType; items?: PlateItem[]; missing?: string[]; photos?: string[] } | null;
+  /** The coach on this day's food. */
+  review?: React.ReactNode;
   /** Opened to log a weight, which is under Trends. */
   weigh?: boolean };
 /** Helps dictation with names it would otherwise mishear. */
@@ -57,7 +59,7 @@ type MealDraft = { date: string; mealType: MealType; items: PlateItem[]; name: s
 /** Clears the plate now on screen: a save can finish after the tab was left and opened again. */
 let clearOnScreen = () => {};
 
-export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming, weigh }: Props) {
+export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming, weigh, review }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
   const [view, setView] = useState<"log" | "trends">(weigh ? "trends" : "log");
   // Foods handed over from the Coach join an unsaved plate, but not one that is a logged meal being edited.
@@ -353,6 +355,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             <FoodSummary data={data} date={date} />
             {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
           </Card>
+          {review}
           <Card title={editing ? "Edit meal" : "Add food"} wide><Busy.Provider value={busy || !!working}>
             {panel !== "quick" && !saying && <>
               <View style={{ ...row, gap: 8 }}>

@@ -33,6 +33,9 @@ export type Goals = Record<keyof Macros, number | null> & {
   heightCm: number | null;
   age?: number | null;
   sex?: "male" | "female" | null;
+  experience?: "beginner" | "intermediate" | "advanced" | null;
+  equipment?: "gym" | "dumbbells" | "none" | null;
+  injuries?: string | null;
   goalType: "lose_weight" | "maintain" | "build_muscle" | "gain_weight" | null;
 };
 export type Exercise = {
@@ -95,7 +98,7 @@ export type Snapshot = {
 };
 /** A saved conversation, named after its first question. */
 export type SavedChat = { id: string; title: string; date: string; questions: number };
-export type ZeppStatus = { chats?: boolean; plans?: boolean; review?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { chats?: boolean; plans?: boolean; review?: boolean; /** Reviews any workout and a day's food, and plans each morning. */ daily?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** Lines ready to show, worked out by the server. "advice" is the AI's comment and "notice" why there is none. */
 export type WorkoutReview = { summary: string; sections: { title: string; lines: string[] }[]; advice?: string; notice?: string };
 /** A coach reply. Older servers send only the text. */
@@ -104,7 +107,10 @@ export type CoachReply = {
   sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number; trend?: (number | null)[] }[] }[];
 };
 export type Advice = { note: string; actions: string[] };
-export type PlanDay = { day: string; focus: string; exercises: { type?: ActivityType; name: string; sets: number; reps: string; weightKg: number | null; restSeconds?: number }[] };
+export type DayPlan = { headline: string; recovery: Advice; training: Advice; food: Advice };
+export type PlanDay = { day: string; focus: string; exercises: { type?: ActivityType; name: string; sets: number; reps: string; weightKg: number | null; restSeconds?: number }[];
+  /** Set when the server made today lighter for last night's sleep and recovery: why, and the day as it was approved. */
+  level?: "easier" | "light" | "rest"; reasons?: string[]; full?: PlanDay };
 /** The plan beside what was logged. `none` is a planned day with nothing logged, `other` one spent on something else, `extra` training on a rest day. */
 export type Progress = {
   days: { day: string; focus: string; status: "done" | "partly" | "other" | "none" | "rest" | "extra"; moves: { name: string; suggested: string; done: string | null; /** False when a watch logged the session without its sets. */ detail: boolean }[]; extra: string[] }[];

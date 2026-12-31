@@ -46,6 +46,10 @@ export function numeric(input: string) {
     throw new Error("Enter a non-negative number in each required field.");
   return Number(text);
 }
+const levels = { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" };
+const gear = { gym: "Full gym", dumbbells: "Dumbbells at home", none: "No equipment" };
+const pick = <T extends string>(options: Record<T, string>, value: T | null, set: (value: T | null) => void) =>
+  (Object.keys(options) as T[]).map((key) => <Button key={key} title={options[key]} selected={value === key} action={() => set(value === key ? null : key)} />);
 export function Targets({ data, save }: Props) {
   const [form, set] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -54,12 +58,16 @@ export function Targets({ data, save }: Props) {
   );
   const [goalType, setGoalType] = useState(data.goals.goalType || "maintain");
   const [sex, setSex] = useState(data.goals.sex || null);
+  const [experience, setExperience] = useState(data.goals.experience || null);
+  const [equipment, setEquipment] = useState(data.goals.equipment || null);
   // A saved goal is shown, not asked for again.
   const [editing, setEditing] = useState(false);
   function edit() {
     set(Object.fromEntries(Object.entries(data.goals).map(([k, v]) => [k, String(v ?? "")])));
     setGoalType(data.goals.goalType || "maintain");
     setSex(data.goals.sex || null);
+    setExperience(data.goals.experience || null);
+    setEquipment(data.goals.equipment || null);
     setEditing(true);
   }
   const intake = <>
@@ -75,6 +83,7 @@ export function Targets({ data, save }: Props) {
       <Card title="Body & goals">
         <Label bold>{goalTypes.find(([value]) => value === saved)?.[1]}{targetWeight ? " · goal " + fmt(targetWeight) + " kg" : ""}</Label>
         <Label muted>{[heightCm && fmt(heightCm) + " cm", age && age + " years", savedSex && (savedSex === "male" ? "Male" : "Female")].filter(Boolean).join(" · ") || "Height, age and sex not filled in"}</Label>
+        {!!data.zepp?.daily && <Label muted>{[data.goals.experience && levels[data.goals.experience], data.goals.equipment && gear[data.goals.equipment], data.goals.injuries && "Injuries: " + data.goals.injuries].filter(Boolean).join(" · ") || "Tap Edit to add your experience, equipment and injuries for better plans"}</Label>}
         {intake}
         <Button secondary icon="Edit" title="Edit" action={edit} />
       </Card>
@@ -95,6 +104,14 @@ export function Targets({ data, save }: Props) {
           {(["male", "female"] as const).map((value) => <Button key={value} title={value === "male" ? "Male" : "Female"} selected={sex === value} action={() => setSex(value)} />)}
         </View>
       </>}
+      {!!data.zepp?.daily && <>
+        <Label bold>Training experience</Label>
+        <View style={{ ...row, flexWrap: "wrap" }}>{pick(levels, experience, setExperience)}</View>
+        <Label bold>Equipment</Label>
+        <View style={{ ...row, flexWrap: "wrap" }}>{pick(gear, equipment, setEquipment)}</View>
+        <Field title="Injuries or moves to avoid (optional)" value={form.injuries || ""} set={(v) => set({ ...form, injuries: v.slice(0, 300) })} multiline placeholder="Left shoulder hurts on overhead press" />
+        <Label muted size={12}>The coach plans around these. They are used from the next plan you make.</Label>
+      </>}
       {intake}
       <Button
         title="Save goals"
@@ -108,6 +125,7 @@ export function Targets({ data, save }: Props) {
             fat: null,
             heightCm: form.heightCm ? numeric(form.heightCm) : null,
             ...(data.zepp?.profile ? { age: form.age ? numeric(form.age) : null, sex } : {}),
+            ...(data.zepp?.daily ? { experience, equipment, injuries: form.injuries?.trim() || null } : {}),
             targetWeight: form.targetWeight ? numeric(form.targetWeight) : null,
             goalType,
           }), () => setEditing(false))
@@ -842,7 +860,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           <SessionNumbers workout={workout} />
           <SessionExtras workout={workout} all={data.workouts} />
           {Platform.OS === "ios" && (workout.route?.length ?? 0) > 1 && <RouteMap workout={workout} />}
-          {data.zepp?.review && workoutId !== null && !!workout.exercises?.length && <Review workout={workout} load={review} ai={!!data.zepp.ai} />}
+          {data.zepp?.review && workoutId !== null && (data.zepp.daily || !!workout.exercises?.length) && <Review workout={workout} load={review} ai={!!data.zepp.ai} />}
           {!!workout.sources && workout.sources.length > 1 && <Label muted size={12}>Combined from {workout.sources.map((source) => ({ zepp: "Zepp", fitnessbridge: "FitnessBridge", apple_health: "Apple Health" })[source]).join(" and ")}</Label>}
           {!running && workout.editable && workoutId !== null && <View style={{ ...row, flexWrap: "wrap" }}>
             <Button icon={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : undefined} title={workout.sourceRecords?.some((record) => record.source === "fitnessbridge") ? "Edit" : "Classify and edit"} secondary action={() => editWorkout(workout)} />

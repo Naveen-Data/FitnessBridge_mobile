@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { ActivityType, Advice, Goals, localDate, PlanDay, Progress, request, Server, TrainingPlan, Workout } from "./data";
 import { activityName, activityTitles, goalTypes } from "./logs";
-import { liftsToday, planLabel, PlannedLine } from "./session";
+import { eased, liftsToday, planLabel, PlannedLine } from "./session";
 import { planDate, trainedSince } from "./stats";
 import { Bar, Button, Card, Fail, Field, fmt, Icon, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
 
@@ -77,8 +77,8 @@ function PlanForm({ goals, workouts, setGoal, make, back }: { goals: Goals; work
 }
 
 /** A coach's note and what to do about it. */
-const Said = ({ part }: { part: Advice }) => <>
-  <Label size={14}>{part.note}</Label>
+export const Said = ({ part }: { part: Advice }) => <>
+  {!!part.note && <Label size={14}>{part.note}</Label>}
   {part.actions.map((action, at) => <Label key={at} muted size={13}>• {action}</Label>)}
 </>;
 
@@ -131,7 +131,7 @@ export function PlanCard({ server, zone, goals, workouts, setGoal, toTop, drafte
   const saved = job.status === "saved", progress = job.progress;
   const line = (day: PlanDay) => {
     const past = saved ? progress?.days.find((other) => other.day === day.day) : undefined;
-    return <Fold key={day.day} title={planLabel(day)} text={day.focus} note={past && went[past.status]}>
+    return <Fold key={day.day} title={planLabel(day)} text={day.focus} note={past ? went[past.status] : day.level && eased[day.level]}>
       {past && (past.moves.length || past.extra.length) ? <ComparedDay day={past} /> : day.exercises.length ? day.exercises.map((move, at) => <PlannedLine key={at} move={move} />) : null}
     </Fold>;
   };
