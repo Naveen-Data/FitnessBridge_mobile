@@ -144,7 +144,7 @@ export function Capture({ photoTitle, photoHint, send, start, onClose, ...say }:
         // Opened from elsewhere, the buttons only come back to retry photos.
         : start && !shots.length ? null : <View style={{ ...row, alignItems: "stretch" }}>
           <View style={{ flex: 1 }}><Button secondary icon="Mic" title="Speak" action={() => setOpen("say")} /></View>
-          <View style={{ flex: 1 }}><Button secondary icon="Camera" title={shots.length && !working ? "Photos again" : "Take photo"} action={() => setOpen("photo")} /></View>
+          <View style={{ flex: 1 }}><Button secondary icon="Camera" title={shots.length && !working ? "Photos again" : "Add photo"} action={() => setOpen("photo")} /></View>
         </View>}
     </Busy.Provider>
     {open === "photo" && <Scanner mode="label" title={photoTitle} hint={photoHint} onCode={() => undefined} onPhotos={(photos) => void use("", photos)} taken={shots} close={dismiss} />}

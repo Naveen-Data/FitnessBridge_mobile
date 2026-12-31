@@ -35,6 +35,13 @@ public final class FitnessHealthModule: Module {
         catch { promise.reject("ROUTE", syncMessage(error)) }
       }
     }
+    AsyncFunction("pickPhotos") { (limit: Int, promise: Promise) in
+      Task { @MainActor in
+        guard let screen = self.appContext?.utilities?.currentViewController() else { return promise.resolve([[String: Any]]()) }
+        do { promise.resolve(try await PhotoPicker.pick(limit: limit, over: screen)) }
+        catch { promise.reject("PHOTOS", syncMessage(error)) }
+      }
+    }
     AsyncFunction("startBreak") { () in MainActor.assumeIsolated { _ = WorkoutControl.startBreak() } }.runOnQueue(.main)
     AsyncFunction("startSet") { () in MainActor.assumeIsolated { _ = WorkoutControl.startSet() } }.runOnQueue(.main)
     AsyncFunction("setRest") { (seconds: Int) in MainActor.assumeIsolated { WorkoutControl.setRest(seconds) } }.runOnQueue(.main)

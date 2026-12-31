@@ -6,6 +6,7 @@ import {
   Platform,
   ScrollView,
   StatusBar,
+  Appearance,
   useColorScheme,
   useWindowDimensions,
   View,
@@ -39,6 +40,7 @@ import {
 import { Recovery, Today } from "./src/insights";
 import { ChatThread, Composer } from "./src/chat";
 import { streamChat } from "./src/stream";
+import { BodyScans } from "./src/body";
 import { FoodReview, MorningPlan } from "./src/day";
 import { PlanCard } from "./src/plan";
 import { Chats } from "./src/chats";
@@ -91,7 +93,11 @@ function Fitness() {
   const [look, setLook] = useState<"auto" | "light" | "dark">("auto");
   useEffect(() => { void storage.get("look").then((saved) => { if (saved === "light" || saved === "dark") setLook(saved); }).catch(() => undefined); }, []);
   const base = (look === "auto" ? system === "dark" : look === "dark") ? dark : light;
+  // Alerts, keyboards, the calendar and the photo chooser are Apple's, and follow this.
+  useEffect(() => { if (Platform.OS !== "web") Appearance.setColorScheme(look === "auto" ? "unspecified" : look); }, [look]);
   const [tab, setTab] = useState<Tab>("Today");
+  /** Where closing Settings goes back to. */
+  const beforeSettings = useRef<Tab>("Today");
   const c = themeFor(base, tab);
   const [dates, setDates] = useState<Record<Tab, string>>(() => ({
     Today: localDate(), Recovery: localDate(), Nutrition: localDate(),
@@ -187,6 +193,7 @@ function Fitness() {
 
   function navigate(to: Tab, weigh = false) {
     setWeighing(weigh);
+    if (to === "Settings" && tab !== to) beforeSettings.current = tab;
     if (draftTab.current !== to) setDates((current) => ({ ...current, [to]: localDate() }));
     setRecoveryStart(undefined);
     setHanded(null);
@@ -629,6 +636,7 @@ function Fitness() {
     />
   );
   const current = config.current;
+  const roundButton = { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: c.panel } as const;
   const linked = !!data && current?.url === url && current.token === token;
 
   return (
@@ -671,28 +679,21 @@ function Fitness() {
                 {(busy || syncing || refreshing) && <ActivityIndicator color={c.accent} />}
                 {current && (
                   <Tap
+                    accessibilityRole="button"
                     accessibilityLabel="Refresh data"
                     onPress={refresh}
-                    style={{
-                      padding: 10,
-                      backgroundColor: c.panel,
-                      borderRadius: 22,
-                    }}
+                    style={roundButton}
                   >
                     <Icon name="Refresh" color={c.ink} />
                   </Tap>
                 )}
                 <Tap
                   accessibilityRole="button"
-                  accessibilityLabel="Settings"
-                  onPress={() => navigate("Settings")}
-                  style={{
-                    padding: 10,
-                    backgroundColor: c.panel,
-                    borderRadius: 22,
-                  }}
+                  accessibilityLabel={tab === "Settings" ? "Close settings" : "Settings"}
+                  onPress={() => navigate(tab === "Settings" ? beforeSettings.current : "Settings")}
+                  style={roundButton}
                 >
-                  <Icon name="Settings" color={c.ink} />
+                  <Icon name={tab === "Settings" ? "Close" : "Settings"} color={c.ink} />
                 </Tap>
               </View>
               {!!note && (
@@ -841,10 +842,10 @@ function Fitness() {
               ) : tab === "Training" ? (
                 <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} review={(id, explain) => request(config.current!, `workouts/${id}/review?timeZone=${encodeURIComponent(zone())}&explain=${explain}`)} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} loadPlan={data.zepp?.plans ? () => request<Week | null>(config.current!, "plans/approved?timeZone=" + encodeURIComponent(zone())) : undefined} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition review={data.zepp?.daily && data.zepp.ai && config.current ? <FoodReview server={config.current} date={selectedDate} logged={JSON.stringify(data.meals.filter((meal) => meal.date === selectedDate))} /> : undefined} weigh={weighing} draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Nutrition scans={data.zepp?.body && data.zepp.ai && config.current ? <BodyScans server={config.current} toTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} /> : undefined} review={data.zepp?.daily && data.zepp.ai && config.current ? <FoodReview server={config.current} date={selectedDate} logged={JSON.stringify(data.meals.filter((meal) => meal.date === selectedDate))} /> : undefined} weigh={weighing} draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
-                  <View style={{ ...row, justifyContent: "flex-end" }}>
+                  <View style={{ ...row, gap: 24, justifyContent: "flex-end" }}>
                     {saved && <Link title={history ? "Back to chat" : "Past chats"} action={() => setHistory(!history)} />}
                     <Link title="New chat" action={newChat} />
                   </View>

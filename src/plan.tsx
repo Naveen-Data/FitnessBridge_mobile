@@ -7,7 +7,7 @@ import { planDate, trainedSince } from "./stats";
 import { Bar, Button, Card, Fail, Field, fmt, Icon, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
 
 /** One line that opens on a tap. */
-function Fold({ title, text, note, children }: React.PropsWithChildren<{ title: string; text: string; /** A second line, such as how the day went. */ note?: string }>) {
+export function Fold({ title, text, note, children }: React.PropsWithChildren<{ title: string; text: string; /** A second line, such as how the day went. */ note?: string }>) {
   const c = useContext(Theme), [open, setOpen] = useState(false);
   return <View style={{ gap: 10, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
     <Tap accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={!children} onPress={() => setOpen(!open)} style={{ ...row, justifyContent: "space-between" }}>
@@ -148,14 +148,14 @@ export function PlanCard({ server, zone, goals, workouts, setGoal, toTop, drafte
   </Tap>;
   if (folded) return <Card>
     {heading}
-    {job.status === "failed" && <Label color={c.error}>{job.error}</Label>}
+    {!drafting && !!job.error && <Label color={c.error}>{job.error}</Label>}
     {trainable && <Button title="Open today's workout" action={train} />}
     {over && checkIn}
   </Card>;
   return <Card>
     {heading}
     {drafting && <Waiting text={job.plan ? "Working on the plan…" : "Your coaches are drafting a week… this can take a minute or two."} />}
-    {job.status === "failed" && <Label color={c.error}>{job.error}</Label>}
+    {!drafting && !!job.error && <Label color={c.error}>{job.error}</Label>}
     {trainable && <Button title="Open today's workout" action={train} />}
     {!!job.plan && <>
       {!!job.plan.goal && <Label bold size={14}>{job.plan.goal}</Label>}
