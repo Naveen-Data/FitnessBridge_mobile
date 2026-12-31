@@ -148,14 +148,14 @@ export function PlanCard({ server, zone, goals, workouts, setGoal, toTop, drafte
   </Tap>;
   if (folded) return <Card>
     {heading}
-    {job.status === "failed" && <Label color={c.error}>{job.error}</Label>}
+    {!drafting && !!job.error && <Label color={c.error}>{job.error}</Label>}
     {trainable && <Button title="Open today's workout" action={train} />}
     {over && checkIn}
   </Card>;
   return <Card>
     {heading}
     {drafting && <Waiting text={job.plan ? "Working on the plan…" : "Your coaches are drafting a week… this can take a minute or two."} />}
-    {job.status === "failed" && <Label color={c.error}>{job.error}</Label>}
+    {!drafting && !!job.error && <Label color={c.error}>{job.error}</Label>}
     {trainable && <Button title="Open today's workout" action={train} />}
     {!!job.plan && <>
       {!!job.plan.goal && <Label bold size={14}>{job.plan.goal}</Label>}
