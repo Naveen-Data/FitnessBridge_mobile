@@ -39,6 +39,7 @@ import {
 import { Recovery, Today } from "./src/insights";
 import { ChatThread, Composer } from "./src/chat";
 import { streamChat } from "./src/stream";
+import { BodyScans } from "./src/body";
 import { FoodReview, MorningPlan } from "./src/day";
 import { PlanCard } from "./src/plan";
 import { Chats } from "./src/chats";
@@ -841,7 +842,7 @@ function Fitness() {
               ) : tab === "Training" ? (
                 <Training draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} hear={packets(() => config.current!).hear} review={(id, explain) => request(config.current!, `workouts/${id}/review?timeZone=${encodeURIComponent(zone())}&explain=${explain}`)} incoming={handed?.kind === "workout" ? handed.workout : null} taken={() => { setHanded(null); setEntry(null); }} loadPlan={data.zepp?.plans ? () => request<Week | null>(config.current!, "plans/approved?timeZone=" + encodeURIComponent(zone())) : undefined} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : tab === "Nutrition" ? (
-                <Nutrition review={data.zepp?.daily && data.zepp.ai && config.current ? <FoodReview server={config.current} date={selectedDate} logged={JSON.stringify(data.meals.filter((meal) => meal.date === selectedDate))} /> : undefined} weigh={weighing} draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
+                <Nutrition scans={data.zepp?.body && data.zepp.ai && config.current ? <BodyScans server={config.current} toTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} /> : undefined} review={data.zepp?.daily && data.zepp.ai && config.current ? <FoodReview server={config.current} date={selectedDate} logged={JSON.stringify(data.meals.filter((meal) => meal.date === selectedDate))} /> : undefined} weigh={weighing} draftTabRef={draftTab} data={data} save={save} date={selectedDate} setDate={setSelectedDate} searchFoods={(query) => searchNutritionFoods(config.current!, query)} packets={packets(() => config.current!)} incoming={handed?.kind === "food" ? handed : handed?.kind === "label" ? { photos: handed.photos } : null} scrollToTop={() => scroll.current?.scrollTo({ y: 0, animated: true })} />
               ) : (
                 <>
                   <View style={{ ...row, justifyContent: "flex-end" }}>

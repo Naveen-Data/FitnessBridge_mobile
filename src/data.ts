@@ -98,7 +98,7 @@ export type Snapshot = {
 };
 /** A saved conversation, named after its first question. */
 export type SavedChat = { id: string; title: string; date: string; questions: number };
-export type ZeppStatus = { chats?: boolean; plans?: boolean; review?: boolean; /** Reviews any workout and a day's food, and plans each morning. */ daily?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { /** Keeps and compares body composition scans. */ body?: boolean; chats?: boolean; plans?: boolean; review?: boolean; /** Reviews any workout and a day's food, and plans each morning. */ daily?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** Lines ready to show, worked out by the server. "advice" is the AI's comment and "notice" why there is none. */
 export type WorkoutReview = { summary: string; sections: { title: string; lines: string[] }[]; advice?: string; notice?: string };
 /** A coach reply. Older servers send only the text. */
@@ -106,6 +106,8 @@ export type CoachReply = {
   text: string; advice?: string; caption?: string; weekly?: boolean;
   sections?: { title: string; days: number; note?: string; rows: { key: string; label: string; value: string; days: number; change?: string; goal?: string; share?: number; trend?: (number | null)[] }[] }[];
 };
+/** A body composition scan. "rows" are its figures ready to show, with the change since the scan before. */
+export type BodyScan = { date: string; values: Partial<Record<string, number>>; rows: { key: string; label: string; value: string; change?: string; since?: string }[] };
 export type Advice = { note: string; actions: string[] };
 export type DayPlan = { headline: string; recovery: Advice; training: Advice; food: Advice };
 export type PlanDay = { day: string; focus: string; exercises: { type?: ActivityType; name: string; sets: number; reps: string; weightKg: number | null; restSeconds?: number }[];

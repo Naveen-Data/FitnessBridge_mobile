@@ -14,6 +14,8 @@ type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFoo
   incoming?: { mealType?: MealType; items?: PlateItem[]; missing?: string[]; photos?: string[] } | null;
   /** The coach on this day's food. */
   review?: React.ReactNode;
+  /** Body composition scans, under Trends. */
+  scans?: React.ReactNode;
   /** Opened to log a weight, which is under Trends. */
   weigh?: boolean };
 /** Helps dictation with names it would otherwise mishear. */
@@ -59,7 +61,7 @@ type MealDraft = { date: string; mealType: MealType; items: PlateItem[]; name: s
 /** Clears the plate now on screen: a save can finish after the tab was left and opened again. */
 let clearOnScreen = () => {};
 
-export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming, weigh, review }: Props) {
+export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods, packets, scrollToTop, incoming, weigh, review, scans }: Props) {
   const c = React.useContext(Theme), fail = React.useContext(Fail), busy = React.useContext(Busy);
   const [view, setView] = useState<"log" | "trends">(weigh ? "trends" : "log");
   // Foods handed over from the Coach join an unsaved plate, but not one that is a logged meal being edited.
@@ -500,12 +502,12 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
           </Card>
         </View>
         {camera && <Scanner mode={camera === "label" ? "label" : "code"} onCode={(code) => camera === "fill" ? fillBarcode(code) : void findPacket(code)} onPhotos={(photos) => void readPacket(photos)} taken={shots} close={() => setCamera(null)} />}
-      </> : <Trends data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
+      </> : <Trends scans={scans} data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
     </>
   );
 }
 
-function Trends({ data, date, weight, setWeight, save }: { data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "save">) {
+function Trends({ scans, data, date, weight, setWeight, save }: { scans: React.ReactNode; data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "save">) {
   const day = data.days.find((item) => item.date === date);
   const week = data.days.filter((item) => item.date <= date).slice(-7);
   return (
@@ -514,6 +516,7 @@ function Trends({ data, date, weight, setWeight, save }: { data: Snapshot; weigh
         <Field title={`Body weight (kg)${day?.weight ? " · last " + fmt(day.weight) : ""}`} number value={weight} set={setWeight} />
         <Button title="Log weight" action={() => save("weights", () => ({ date, weight: numeric(weight) }), () => setWeight(""))} />
       </Card>
+      {scans}
       {([["calories", "Calories", "kcal"], ["protein", "Protein", "g"], ["fiber", "Fiber", "g"], ["weight", "Weight", "kg"]] as const).map(([field, title, unit]) =>
         <History key={field} days={week} field={field} title={title + " · 7 days"} unit={unit} selectedDate={date} />)}
       <Card title="Vitamins and minerals">
