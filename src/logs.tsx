@@ -189,7 +189,7 @@ function ValueSelector({ title, value, set, values, hideTitle, picks }: { title:
   return <View style={{ flex: 1, minWidth: 70, gap: 5 }}>
     <Field title={title} hideTitle={hideTitle} number value={value} set={set} />
     {picks && <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ ...row, gap: 6, paddingRight: 5 }}>
-      {values.map((option) => <Tap key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Tap>)}
+      {values.map((option) => <Tap key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} hitSlop={{ top: 4, bottom: 4 }} style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Tap>)}
     </ScrollView>}
   </View>;
 }
@@ -235,6 +235,8 @@ const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
   ],
 };
 
+/** The approved plan as last read, so the tab opens with it and nothing moves when the new copy arrives. */
+let lastWeek: Week | null = null;
 export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, hear, review, incoming, taken, loadPlan }: DatedProps & {
   scrollToTop: () => void; hear: ReturnType<typeof packets>["hear"];
   review: (id: number, explain: boolean) => Promise<WorkoutReview>;
@@ -275,11 +277,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
       ? (current.date === date ? current.ids : []).filter((selected) => selected !== id)
       : [...(current.date === date ? current.ids : []), id],
   }));
-  const [week, setWeek] = useState<Week | null>(null);
+  const [week, setWeek] = useState(lastWeek);
   const [focus, setFocus] = useState<string | null>(null);
   const [swapping, setSwapping] = useState<string | null>(null);
   // Once per visit to the tab: the plan only changes in the Coach tab.
-  React.useEffect(() => { loadPlan?.().then(setWeek, () => undefined); }, []);
+  React.useEffect(() => { loadPlan?.().then((read) => { lastWeek = read; setWeek(read); }, () => undefined); }, []);
   const draftSourceId = useRef<string | null>(null);
   const live = useWorkout();
   const running = live.status !== null;
@@ -787,7 +789,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                   {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
                 </View>
                 {moreOpen === index
-                  ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} style={{ paddingHorizontal: 11, paddingVertical: 7, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
+                  ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} hitSlop={{ top: 4, bottom: 4 }} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 11, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
                   : set.setType !== "normal" && <Label size={12} muted>{set.setType.replace("_", " ")}</Label>}
                 {running && !guided && setIndex === move.sets.findIndex((item) => item.period === undefined) && (live.status?.manual && live.status.phase === "resting" && nextPeriod(live.status, usedPeriods) === null
                   ? <Button title="Start set" action={() => void live.startSet()} />
@@ -869,7 +871,7 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           </>}
         </View>;
         })}
-        {sameDay.length > 10 && <View style={row}><Button icon="Left" title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button icon="Right" title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
+        {sameDay.length > 10 && <View style={row}><Button iconOnly icon="Left" title="Previous" secondary action={() => setHistoryPage(Math.max(0, historyPage - 1))} /><Label>{historyPage + 1} / {Math.ceil(sameDay.length / 10)}</Label><Button iconOnly icon="Right" title="Next" secondary action={() => setHistoryPage(Math.min(Math.ceil(sameDay.length / 10) - 1, historyPage + 1))} /></View>}
       </Card>
       {!!earlier.length && <Card title="Earlier" wide>
         {earlier.map((workout, index) => <Tap key={String(workout.id) + index} accessibilityRole="button" onPress={() => { setDate(workout.date); setOpenWorkout(String(workout.id)); scrollToTop(); }} style={{ gap: 2, borderTopWidth: index ? 1 : 0, borderColor: c.border, paddingTop: index ? 11 : 0 }}>

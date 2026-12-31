@@ -90,6 +90,7 @@ export const icons = {
   Plus: "M12 5v14 M5 12h14",
   Minus: "M5 12h14",
   Check: "M5 13l4.5 4.5L19 7",
+  Send: "M12 20V5 M6 11l6-6 6 6",
   Down: "M6 9l6 6 6-6",
   Up: "M6 15l6-6 6 6",
   Left: "M15 6l-6 6 6 6",
@@ -122,6 +123,7 @@ export function Label({
   bold = false,
   muted = false,
   line = false,
+  center = false,
   maxScale,
 }: React.PropsWithChildren<{
   size?: number;
@@ -130,6 +132,7 @@ export function Label({
   muted?: boolean;
   /** Keep to one line, shrinking the text if needed, so neighbours stay level. */
   line?: boolean;
+  center?: boolean;
   /** How far the iPhone's text size may enlarge this. Only for places with a fixed width. */
   maxScale?: number;
 }>) {
@@ -143,6 +146,7 @@ export function Label({
         fontSize: size,
         lineHeight: Math.ceil(size * 1.34),
         fontWeight: bold ? "700" : "400",
+        textAlign: center ? "center" : undefined,
         letterSpacing: size >= 22 ? -0.7 : 0,
       }}
     >
@@ -195,19 +199,21 @@ export function Button({
   secondary = false,
   selected,
   icon,
+  iconOnly = false,
 }: {
   title: string;
   action: () => void;
   secondary?: boolean;
-  /** For one of several choices: filled when chosen, and VoiceOver says which. */
+  /** For one of several choices: outlined when chosen, so it is not taken for the main button, and VoiceOver says which. */
   selected?: boolean;
-  /** Shown instead of the title, which VoiceOver still reads. Only for actions the picture makes obvious. */
   icon?: keyof typeof icons;
+  /** Leave the title to VoiceOver. Only where there is no room for it and the picture is obvious. */
+  iconOnly?: boolean;
 }) {
   const busy = useContext(Busy),
     c = useContext(Theme),
     fail = useContext(Fail);
-  if (selected !== undefined) secondary = !selected;
+  if (selected !== undefined) secondary = true;
   return (
     <Pressable
       accessibilityRole="button"
@@ -223,16 +229,22 @@ export function Button({
       }}
       style={({ pressed }) => ({
         borderRadius: 14,
+        minHeight: 47,
         paddingVertical: 13,
         paddingHorizontal: 16,
+        flexDirection: "row",
+        gap: 8,
         alignItems: "center",
-        backgroundColor: secondary ? c.soft : c.accent,
+        justifyContent: "center",
+        backgroundColor: selected ? c.fill : secondary ? c.soft : c.accent,
+        ...(selected !== undefined && { borderWidth: 1.5, borderColor: selected ? c.accent : "transparent" }),
         opacity: busy || pressed ? 0.55 : 1,
       })}
     >
-      {icon ? <Icon name={icon} color={secondary ? c.ink : c.onAccent} /> : <Label color={secondary ? c.ink : c.onAccent} bold>
+      {icon && <Icon name={icon} color={secondary ? c.ink : c.onAccent} />}
+      {!iconOnly && <View style={{ flexShrink: 1 }}><Label color={secondary ? c.ink : c.onAccent} bold center>
         {title}
-      </Label>}
+      </Label></View>}
     </Pressable>
   );
 }
@@ -309,8 +321,8 @@ export function Segmented<T extends string>({ options, value, set }: { options: 
     {options.map(([key, title]) => {
       const selected = key === value;
       return <Tap key={key} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => set(key)}
-        style={{ flex: 1, alignItems: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
-        <Label size={14} bold line color={selected ? c.onAccent : c.muted}>{title}</Label>
+        style={{ flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 10, backgroundColor: selected ? c.accent : "transparent" }}>
+        <Label size={14} bold line maxScale={options.length > 3 ? 1.1 : undefined} color={selected ? c.onAccent : c.muted}>{title}</Label>
       </Tap>;
     })}
   </View>;
@@ -325,7 +337,7 @@ export function Waiting({ text }: { text: string }) {
 /** A quiet text button, or a bare icon. */
 export function Link({ title, action, icon }: { title: string; action: () => void; icon?: keyof typeof icons }) {
   const c = useContext(Theme), busy = useContext(Busy);
-  return <Tap accessibilityRole="button" accessibilityLabel={title} hitSlop={8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Tap>;
+  return <Tap accessibilityRole="button" accessibilityLabel={title} hitSlop={icon ? 12 : 8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Tap>;
 }
 export function Dot({ hue }: { hue: Hue }) {
   const c = useContext(Theme);
@@ -334,10 +346,10 @@ export function Dot({ hue }: { hue: Hue }) {
 /** A labelled number; the dot carries the measurement's colour. */
 export function Tile({ title, value, unit = "", hue, action }: { title: string; value: string; unit?: string; hue: Hue; action?: () => void }) {
   const c = useContext(Theme);
-  return <Tap accessibilityRole={action ? "button" : undefined} accessibilityLabel={`${title} ${value} ${unit}`} disabled={!action} onPress={action}
+  return <Tap accessibilityRole={action ? "button" : undefined} accessibilityLabel={value === "—" ? `${title}, no reading` : `${title} ${value} ${unit}`} disabled={!action} onPress={action}
     style={{ backgroundColor: c.panel, borderRadius: 18, padding: 15, gap: 6, flexGrow: 1, flexBasis: "28%", minWidth: 96 }}>
     <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><View style={{ flexShrink: 1 }}><Label muted size={13} bold line>{title}</Label></View></View>
-    <Label size={22} bold line>{value}{!!unit && <Label muted size={13}> {unit}</Label>}</Label>
+    <Label size={22} bold line>{value}{!!unit && value !== "—" && <Label muted size={13}> {unit}</Label>}</Label>
   </Tap>;
 }
 /** A target bar: name and numbers above, coloured fill below. */

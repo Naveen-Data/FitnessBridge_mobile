@@ -31,7 +31,7 @@ function Dots({ scans, field, picked, pick }: { scans: BodyScan[]; field: Key; p
         style={{ flex: 1, alignItems: "center", gap: 4, paddingVertical: 8, borderRadius: 10, backgroundColor: chosen ? c.soft : "transparent" }}>
         <Label size={13} bold={chosen} line>{fmt(value)}</Label>
         <View style={{ height: 56, width: 10 }}><View style={{ position: "absolute", bottom: span ? (46 * (value - low)) / span : 23, width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} /></View>
-        <Label size={11} muted line>{short(scan.date)}</Label>
+        <Label size={12} muted line>{short(scan.date)}</Label>
       </Tap>;
     })}
   </View>;

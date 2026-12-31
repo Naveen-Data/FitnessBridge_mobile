@@ -28,6 +28,7 @@ export const liftsToday = (week: Week) => week.days.some((day) => planDate(day) 
 
 /** Today in the approved plan, ready to start. A missed day can be picked instead. */
 export function PlannedDay({ week, start, adjust }: { week: Week; start?: (day: PlanDay) => void; adjust: (day: PlanDay) => void }) {
+  const c = useContext(Theme);
   const today = week.days.find((day) => planDate(day) === localDate());
   const [picked, setPicked] = useState<PlanDay | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -48,7 +49,7 @@ export function PlannedDay({ week, start, adjust }: { week: Week; start?: (day: 
     </>}
     {!picked && !!today?.full && <Link title={asPlanned ? "Go back to the lighter day" : "Do the full workout instead"} action={() => setAsPlanned(!asPlanned)} />}
     {!!others.length && <Link title={choosing ? "Close" : "Do another day's workout"} action={() => setChoosing(!choosing)} />}
-    {choosing && others.map((other, at) => <Tap key={at} accessibilityRole="button" onPress={() => { setPicked(other); setChoosing(false); }} style={{ ...row, justifyContent: "space-between", borderTopWidth: 1, borderColor: "transparent", paddingVertical: 8 }}>
+    {choosing && others.map((other, at) => <Tap key={at} accessibilityRole="button" onPress={() => { setPicked(other); setChoosing(false); }} style={{ ...row, justifyContent: "space-between", borderTopWidth: 1, borderColor: c.border, paddingVertical: 12 }}>
       <View style={{ flex: 1 }}><Label>{other.focus}</Label></View><Label size={13} muted>{planLabel(other)}</Label>
     </Tap>)}
   </Card>;
@@ -142,11 +143,11 @@ export function SetPanel({ status, moves, focus, startSet, finishSet, adjust, ad
     </View>
     <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
       {move.sets.map((item, n) => <Tap key={n} accessibilityRole="button" accessibilityLabel={`Set ${n + 1}${item.period !== undefined ? ", done" : ""}`} accessibilityState={{ selected: n === setAt }} onPress={() => setPicked({ name: move.name, set: n, focus })}
-        style={{ ...row, gap: 5, paddingHorizontal: 12, minHeight: 40, borderRadius: 12, borderWidth: 1.5, borderColor: n === setAt ? c.accent : "transparent", backgroundColor: item.period !== undefined ? c.fill : c.soft }}>
+        style={{ ...row, gap: 5, paddingHorizontal: 12, minHeight: 44, borderRadius: 12, borderWidth: 1.5, borderColor: n === setAt ? c.accent : "transparent", backgroundColor: item.period !== undefined ? c.fill : c.soft }}>
         {item.period !== undefined && <Icon name="Check" color={c.accent} />}
         <Label size={13} bold={n === setAt}>{item.reps || "–"}{item.repsRight !== undefined && item.repsRight !== item.reps ? "/" + (item.repsRight || "–") : ""}{Number(item.weight) ? ` × ${item.weight}` : ""}</Label>
       </Tap>)}
-      <Tap accessibilityRole="button" accessibilityLabel="Add a set" onPress={() => addSet(index)} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}><Icon name="Plus" color={c.accent} /></Tap>
+      <Tap accessibilityRole="button" accessibilityLabel="Add a set" onPress={() => addSet(index)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="Plus" color={c.accent} /></Tap>
     </View>
     {set && <View style={{ ...row, flexWrap: "wrap", alignItems: "flex-start" }}>
       <Stepper title={set.repsRight === undefined ? "Reps" : "Left reps"} step={1} value={set.reps} set={(value) => adjust(index, setAt, "reps", value)} />

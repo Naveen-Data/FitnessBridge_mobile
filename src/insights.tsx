@@ -6,7 +6,7 @@ import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Week, Workout
 import { awaitingBand, besideUsual, hourTicks, usual } from "./metrics";
 import { eased } from "./session";
 import { planDate } from "./stats";
-import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile, Tap, Waiting } from "./ui";
+import { Icon, Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile, Tap, Waiting } from "./ui";
 
 const hues: Record<HistoryKey, Hue> = {
   calories: "energy", protein: "protein", carbs: "carbs", fat: "fat", fiber: "steps",
@@ -30,6 +30,7 @@ const shortDate = (value: string) => new Date(value + "T12:00:00").toLocaleDateS
 
 type HistoryKey = "restingHeartRate" | "hrv" | "sleep" | "weight" | "volume" | "fiber" | keyof Macros;
 export function DatePicker({ value, set, minDate, maxDate, calendarOnly = false, span = 1 }: { value: string; /** `picked` when chosen in the calendar, not stepped to. */ set: (value: string, picked?: boolean) => void; /** Days shown, ending at the value. */ span?: number; minDate?: string; maxDate?: string; calendarOnly?: boolean }) {
+  const c = useContext(Theme);
   const today = localDate();
   const [open, setOpen] = useState(false);
   const shift = (amount: number) => {
@@ -41,13 +42,16 @@ export function DatePicker({ value, set, minDate, maxDate, calendarOnly = false,
   const first = new Date(value + "T12:00:00");
   first.setDate(first.getDate() - span + 1);
   const shown = span > 1 ? shortDate(localDate(first)) + " – " + shortDate(value) : dayName(value);
+  const chooser = { accessibilityRole: "button", accessibilityLabel: `${shown}, choose date from calendar`, accessibilityState: { expanded: open }, onPress: () => setOpen(!open),
+    style: { minHeight: 44, flexDirection: "row", gap: 4, alignItems: "center", justifyContent: "center" } } as const;
+  const chosen = <><View style={{ flexShrink: 1 }}><Label bold>{shown}</Label></View><Icon name={open ? "Up" : "Down"} color={c.muted} /></>;
   return <View style={{ gap: 8 }}><View style={calendarOnly ? { ...row, justifyContent: "flex-start" } : { flexDirection: "row", alignItems: "center", gap: 6, width: "100%" }}>
-    {calendarOnly ? <Tap accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)}><Label bold>{dayName(value)} ▾</Label></Tap> : <>
-    <Tap accessibilityRole="button" accessibilityLabel={span > 1 ? `Previous ${span} days` : "Previous day"} onPress={() => shift(-1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>‹</Label></Tap>
-    <Tap accessibilityRole="button" accessibilityLabel="Choose date from calendar" onPress={() => setOpen(!open)} style={{ flex: 1, minWidth: 0, alignItems: "center" }}><Label bold>{shown} ▾</Label></Tap>
-    {value < today ? <Tap accessibilityRole="button" accessibilityLabel={span > 1 ? `Next ${span} days` : "Next day"} onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Label bold size={26}>›</Label></Tap> : <View style={{ width: 48 }} />}
+    {calendarOnly ? <Tap {...chooser}>{chosen}</Tap> : <>
+    <Tap accessibilityRole="button" accessibilityLabel={span > 1 ? `Previous ${span} days` : "Previous day"} onPress={() => shift(-1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Icon name="Left" color={c.ink} /></Tap>
+    <Tap {...chooser} style={{ ...chooser.style, flex: 1, minWidth: 0 }}>{chosen}</Tap>
+    {value < today ? <Tap accessibilityRole="button" accessibilityLabel={span > 1 ? `Next ${span} days` : "Next day"} onPress={() => shift(1)} style={{ width: 48, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Icon name="Right" color={c.ink} /></Tap> : <View style={{ width: 48 }} />}
     </>}
-  </View>{open && <DateTimePicker value={new Date(`${value}T12:00:00`)} mode="date" display={Platform.OS === "ios" ? "inline" : "calendar"} minimumDate={minDate ? new Date(`${minDate}T00:00:00`) : undefined} maximumDate={new Date(`${maxDate && maxDate < today ? maxDate : today}T23:59:59`)} onChange={(event, selected) => { if (event.type === "dismissed") { setOpen(false); return; } if (selected) { const y = selected.getFullYear(); const m = String(selected.getMonth() + 1).padStart(2, "0"); const d = String(selected.getDate()).padStart(2, "0"); const picked = `${y}-${m}-${d}`; set(minDate && picked < minDate ? minDate : maxDate && picked > maxDate ? maxDate : picked, true); } setOpen(false); }} />}</View>;
+  </View>{open && <DateTimePicker style={{ alignSelf: "center" }} accentColor={c.accent} value={new Date(`${value}T12:00:00`)} mode="date" display={Platform.OS === "ios" ? "inline" : "calendar"} minimumDate={minDate ? new Date(`${minDate}T00:00:00`) : undefined} maximumDate={new Date(`${maxDate && maxDate < today ? maxDate : today}T23:59:59`)} onChange={(event, selected) => { if (event.type === "dismissed") { setOpen(false); return; } if (selected) { const y = selected.getFullYear(); const m = String(selected.getMonth() + 1).padStart(2, "0"); const d = String(selected.getDate()).padStart(2, "0"); const picked = `${y}-${m}-${d}`; set(minDate && picked < minDate ? minDate : maxDate && picked > maxDate ? maxDate : picked, true); } setOpen(false); }} />}</View>;
 }
 const barGap = (count: number) => (count > 40 ? 0 : count > 7 ? 3 : 6);
 /** One bar per day with its date under it. Values below zero hang from the line. A tap says the number. */
@@ -138,7 +142,6 @@ export function History({
               {days.length > 1 ? `average · ${values.length} days` : selected ? dayName(selected.date) : ""}
             </Label>
           </Label>
-          {!!selection && <Label color={c.accent} bold>{selection}</Label>}
           <View style={{ ...row, gap: 4, height: 88, alignItems: "flex-end", justifyContent: selectedDate && days.length === 1 ? "center" : "flex-start" }}>
             {days.map((day) => {
               const n = day[field];
@@ -148,19 +151,22 @@ export function History({
                 <Tap
                   key={day.date}
                   accessible
-                  accessibilityLabel={day.date + " " + fmt(n) + " " + unit}
+                  disabled={n == null}
+                  accessibilityLabel={dayName(day.date) + ", " + (n == null ? "no reading" : field === "sleep" ? duration(n) : fmt(n) + " " + unit)}
                   accessibilityRole="button"
                   onPress={() => setSelection(dayName(day.date) + " · " + (field === "sleep" ? duration(n) : fmt(n) + " " + unit))}
                   style={{
                     flex: selectedDate && days.length === 1 ? undefined : 1,
                     width: selectedDate && days.length === 1 ? 48 : undefined,
                     justifyContent: "flex-end",
-                    backgroundColor: spot != null ? "transparent" : n == null ? c.border : c.hue[hues[field]],
+                    height: 86,
+                  }}
+                >{spot == null && <View style={{
+                    backgroundColor: n == null ? c.border : c.hue[hues[field]],
                     opacity: n != null && pointOut && day.date !== selectedDate ? 0.45 : 1,
                     borderRadius: 4,
-                    height: spot != null ? 86 : n == null ? 2 : Math.max(4, (86 * n) / barScale),
-                  }}
-                >{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Tap>
+                    height: n == null ? 2 : Math.max(4, (86 * n) / barScale),
+                  }} />}{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", opacity: pointOut && day.date !== selectedDate ? 0.45 : 1, width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Tap>
               );
             })}
           </View>
@@ -168,6 +174,7 @@ export function History({
             <Label muted size={12}>{shortDate(days[0].date)}</Label>
             {days.length > 1 && <Label muted size={12}>{shortDate(days[days.length - 1].date)}</Label>}
           </View>
+          {!!selection && <Label color={c.accent} bold size={14}>{selection}</Label>}
         </>
       )}
     </Card>
@@ -207,9 +214,9 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
   const inRange = (value: string) => value >= start && value <= end;
   return <View style={grid}><Card>
     <View style={{ ...row, justifyContent: "space-between" }}>
-      <Tap accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} onPress={() => moveMonth(-1)}><Label size={22} bold>‹</Label></Tap>
+      <Tap accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} onPress={() => moveMonth(-1)}><Icon name="Left" color={c.ink} /></Tap>
       <Label bold>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Label>
-      <Tap accessibilityRole="button" accessibilityLabel="Next month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} disabled={monthStart >= today.slice(0, 7) + "-01"} onPress={() => moveMonth(1)}><Label size={22} bold muted={monthStart >= today.slice(0, 7) + "-01"}>›</Label></Tap>
+      <Tap accessibilityRole="button" accessibilityLabel="Next month" hitSlop={12} style={{ paddingHorizontal: 14, paddingVertical: 6 }} disabled={monthStart >= today.slice(0, 7) + "-01"} onPress={() => moveMonth(1)}><Icon name="Right" color={monthStart >= today.slice(0, 7) + "-01" ? c.border : c.ink} /></Tap>
     </View>
     <Label muted>{selectingStart ? "Pick the first day" : "Pick the last day"} · {shortDate(start)} – {shortDate(end)}</Label>
     <View style={{ flexDirection: "row", justifyContent: "space-around" }}>{["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <View key={day + index} style={{ width: "14.28%", alignItems: "center", paddingVertical: 6 }}><Label size={12} muted>{day}</Label></View>)}</View>
@@ -220,7 +227,8 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
         const value = year + "-" + String(monthIndex + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
         const endpoint = value === start || value === end;
         const disabled = value > today || (!selectingStart && Math.abs(Date.parse(value) - Date.parse(start)) > 729 * 86400000);
-        return <Tap key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: endpoint, disabled }} disabled={disabled} onPress={() => onSelect(value)} style={{ width: "14.28%", height: 42, alignItems: "center", justifyContent: "center", backgroundColor: inRange(value) ? c.fill : "transparent", opacity: disabled ? 0.35 : 1 }}>
+        return <Tap key={value} accessibilityRole="button" accessibilityLabel={dayName(value)} accessibilityState={{ selected: endpoint, disabled }} disabled={disabled} onPress={() => onSelect(value)} style={{ width: "14.28%", height: 42, alignItems: "center", justifyContent: "center", backgroundColor: start !== end && inRange(value) ? c.fill : "transparent",
+          borderTopLeftRadius: value === start ? 21 : 0, borderBottomLeftRadius: value === start ? 21 : 0, borderTopRightRadius: value === end ? 21 : 0, borderBottomRightRadius: value === end ? 21 : 0, opacity: disabled ? 0.35 : 1 }}>
           <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: endpoint ? c.accent : "transparent" }}><Label size={14} bold={endpoint} color={endpoint ? c.onAccent : c.ink}>{day}</Label></View>
         </Tap>;
       })}
@@ -228,6 +236,8 @@ function RangeCalendar({ start, end, selectingStart, onSelect }: { start: string
   </Card></View>;
 }
 
+/** With a real minus sign, not a hyphen. */
+const minus = (text: string | number) => String(text).replace(/-(?=\d)/g, "−");
 const loadNames = { atl: "Fatigue", ctl: "Fitness", tsb: "Form" };
 const loadMeaning = {
   atl: "How hard the last week or so was.",
@@ -260,11 +270,11 @@ function ZeppCharts({ data, date, span }: { data: Snapshot; date: string; span: 
     return <View style={{ flexDirection: "row", gap: 14, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <Label bold size={14}>{loadNames[field]}</Label>
-        <Label size={20} bold>{shown == null ? "—" : Math.round(shown)}</Label>
+        <Label size={20} bold>{shown == null ? "—" : minus(Math.round(shown))}</Label>
         <Label muted size={12}>{loadMeaning[field]}</Label>
-        {!!beside && <Label size={12}>{beside}</Label>}
+        {!!beside && <Label size={12}>{minus(beside)}</Label>}
       </View>
-      {span > 1 && <View style={{ flex: 1, justifyContent: "center" }}><DayBars dates={dates} value={(at) => loads.find((item) => item.date === at)?.[field]} text={(n) => fmt(Math.round(n))} color={() => color} height={58} labels={2} /></View>}
+      {span > 1 && <View style={{ flex: 1, justifyContent: "center" }}><DayBars dates={dates} value={(at) => loads.find((item) => item.date === at)?.[field]} text={(n) => minus(Math.round(n))} color={() => color} height={58} labels={2} /></View>}
     </View>;
   };
   return <>
@@ -327,6 +337,8 @@ function PhysiologyChart({ data, date, span, metric, title, unit, meaning, child
   const domainStart = span === 1 ? ticks[0] : new Date(startKey + "T00:00:00").getTime();
   const domainEnd = span === 1 ? ticks[ticks.length - 1] : new Date(date + "T00:00:00").setHours(24);
   const x = (timestamp: string | number) => 20 + ((new Date(timestamp).getTime() - domainStart) / Math.max(60000, domainEnd - domainStart)) * 306;
+  // A day's only reading stands over its date, not at the hour it was taken.
+  const at = (point: PhysiologyPoint) => x(span > 1 && points.filter((other) => other.date === point.date).length === 1 ? point.date + "T12:00:00" : point.start);
   const shown = span === 1 ? selectedDay?.[metric] : periodAverage;
   // Compared with the days before the ones shown.
   const before = data.days.filter((item) => item.date < startKey).map((item) => item[metric]).filter((value): value is number => value != null).slice(-30);
@@ -334,7 +346,6 @@ function PhysiologyChart({ data, date, span, metric, title, unit, meaning, child
   return <Card title={title}>
     <Label size={23} bold>{sleep ? duration(shown) : shown == null ? "—" : Math.round(shown)} <Label size={13} muted>{sleep ? "" : unit + " "}{span > 1 ? "average" : ""}</Label></Label>
     {(!!beside || !!meaning) && <Label size={13} muted>{[beside, meaning].filter(Boolean).join(". ")}</Label>}
-    {!!selection && <Label color={c.accent} bold>{selection}</Label>}
     {points.length < (sleep ? 1 : 2) && !(sleep && span > 1) ? null : sleep && span > 1 ? !!dailyValues.length && <DayBars dates={data.days.filter((item) => item.date >= startKey && item.date <= date).map((item) => item.date)}
       value={(at) => data.days.find((item) => item.date === at)?.sleep} text={(n) => duration(n) + " asleep"} color={() => color} /> : <Svg width="100%" height={height} viewBox={`0 0 360 ${height}`}>
       <Line x1="20" y1="102" x2="326" y2="102" stroke={c.border} />
@@ -348,10 +359,12 @@ function PhysiologyChart({ data, date, span, metric, title, unit, meaning, child
       }) : <>
         <SvgText x="332" y={y(max) + 4} fill={c.muted} fontSize="13">{max}</SvgText>
         <SvgText x="332" y={y(min) + 4} fill={c.muted} fontSize="13">{min}</SvgText>
-        <Polyline points={points.filter((point) => point.value != null).map((point) => x(point.start) + "," + y(point.value!)).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
-        {points.map((point, index) => point.value == null ? null : <Circle key={point.start + index} cx={x(point.start)} cy={y(point.value)} r="4" fill={color} onPress={() => setSelection(dayName(point.date) + " · " + fmt(point.value) + " " + unit)} accessibilityLabel={point.date + " " + new Date(point.start).toLocaleTimeString() + " " + point.value + " " + unit} />)}
+        <Polyline points={points.filter((point) => point.value != null).map((point) => at(point) + "," + y(point.value!)).join(" ")} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />
+        {points.map((point, index) => point.value == null ? null : <React.Fragment key={point.start + index}><Circle cx={at(point)} cy={y(point.value)} r="4" fill={color} />
+          <Circle cx={at(point)} cy={y(point.value)} r="16" fill="transparent" onPress={() => setSelection(dayName(point.date) + " · " + fmt(point.value) + " " + unit)} accessibilityLabel={point.date + " " + new Date(point.start).toLocaleTimeString() + " " + point.value + " " + unit} /></React.Fragment>)}
       </>}
     </Svg>}
+    {!!selection && <Label color={c.accent} bold size={14}>{selection}</Label>}
     {(sleep && span > 1 ? !dailyValues.length : !points.length) && <Label muted>No readings for this date range.</Label>}
     {children}
   </Card>;
@@ -529,14 +542,16 @@ export function Today({
 /** One measurement: the number large, then how it moved over the last seven days. */
 function Figure({ item, hue, days }: { item: NonNullable<CoachReply["sections"]>[number]["rows"][number]; hue: Hue; days: number | null }) {
   const c = useContext(Theme);
-  const top = Math.max(0, ...(item.trend ?? []).map((value) => value ?? 0));
+  const known = (item.trend ?? []).filter((value): value is number => !!value), top = Math.max(0, ...known);
+  // Weight moves by fractions of a kilo, so it is a dot on a close scale, not a bar from zero.
+  const low = Math.min(...known), dot = item.key === "weight";
   return <View style={{ flexGrow: 1, flexBasis: 120, gap: 6, padding: 12, borderRadius: 16, backgroundColor: c.soft }}>
     <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><Label muted size={12}>{item.label}</Label></View>
     <Label bold size={20}>{item.value}</Label>
     {!!(item.change || item.goal) && <Label muted size={12}>{[item.goal && `of ${item.goal}`, item.change === "same" ? "no change" : item.change].filter(Boolean).join(" · ")}</Label>}
     {days != null && <Label muted size={12}>{days} of 7 days</Label>}
     {top > 0 && <View accessibilityLabel={`${item.label}, last 7 days`} style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 32 }}>
-      {item.trend!.map((value, index) => <View key={index} style={{ flex: 1, borderRadius: 2, height: value ? Math.max(3, (value / top) * 32) : 2, backgroundColor: value ? c.hue[hue] : c.border }} />)}
+      {item.trend!.map((value, index) => dot && value ? <View key={index} style={{ flex: 1, alignItems: "center" }}><View style={{ width: 8, height: 8, borderRadius: 4, marginBottom: (24 * (value - low)) / Math.max(2, top - low), backgroundColor: c.hue[hue] }} /></View> : <View key={index} style={{ flex: 1, borderRadius: 2, height: value ? Math.max(3, (value / top) * 32) : 2, backgroundColor: value ? c.hue[hue] : c.border }} />)}
     </View>}
     {item.share != null && <View style={{ height: 5, borderRadius: 3, backgroundColor: c.panel }}><View style={{ height: 5, borderRadius: 3, backgroundColor: c.hue[hue], width: `${Math.min(100, item.share * 100)}%` }} /></View>}
   </View>;
@@ -553,9 +568,9 @@ export function CoachReview({ reply }: { reply: CoachReply }) {
         <Label bold>{section.title}</Label>
         {reply.weekly && section.days > 0 && <Label muted size={12}>{section.days} of 7 days</Label>}
       </View>
-      <View style={grid}>
+      {!!section.rows.length && <View style={grid}>
         {section.rows.map((item) => <Figure key={item.key} item={item} hue={hueOf(item.key)} days={reply.weekly && item.days !== section.days ? item.days : null} />)}
-      </View>
+      </View>}
       {!!section.note && <Label muted size={12}>{section.note}</Label>}
     </View>)}
   </>;

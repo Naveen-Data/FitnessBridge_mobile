@@ -27,7 +27,7 @@ export function SessionExtras({ workout, all }: { workout: Workout; all: Workout
       <Svg width="100%" height={90} viewBox="0 0 100 90" preserveAspectRatio="none">
         <Polyline points={beats.map(([time, bpm]) => `${(time / end) * 100},${86 - ((bpm - low) / Math.max(1, high - low)) * 82}`).join(" ")} fill="none" stroke={c.accent} strokeWidth={2} vectorEffect="non-scaling-stroke" />
       </Svg>
-      <View style={{ ...row, justifyContent: "space-between" }}><Label size={11} muted>0:00</Label><Label size={11} muted>{clockText(end)}</Label></View>
+      <View style={{ ...row, justifyContent: "space-between" }}><Label size={12} muted>0:00</Label><Label size={12} muted>{clockText(end)}</Label></View>
     </View>}
     {parts.map((part) => <View key={part.km} style={{ gap: 2 }}>
       <Label size={12} muted>km {part.km} · {clockText(part.seconds)} /km{part.bpm ? " · " + part.bpm + " bpm" : ""} · {part.climb >= 0 ? "+" : ""}{Math.round(part.climb)} m</Label>

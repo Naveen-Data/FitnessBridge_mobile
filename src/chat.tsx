@@ -55,19 +55,19 @@ export function Composer({ value, set, send, attach, usage }: { usage?: AiUsage 
   const ready = !busy && !!value.trim();
   const [showUsage, setShowUsage] = useState(false);
   const share = usage ? usage.tokens / usage.limit : 0, percent = `${share > 0 && share < 0.001 ? "under 0.1" : fmt(share * 100)}%`;
-  const round = { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" } as const;
+  const round = { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" } as const;
   return <View style={{ paddingHorizontal: 12, paddingVertical: 8, backgroundColor: c.bg, width: "100%", maxWidth: 1020, alignSelf: "center" }}>
     {usage && showUsage && <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 12, paddingBottom: 8 }}><Label muted size={13}>AI used today: {percent} · {fmt(usage.tokens)} of {fmt(usage.limit)} tokens</Label></View>}
-    <View style={{ flexDirection: "row", alignItems: "flex-end", backgroundColor: c.panel, borderRadius: 23, padding: 4 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-end", backgroundColor: c.panel, borderRadius: 26, padding: 4 }}>
       {usage && <Tap accessibilityRole="button" accessibilityLabel={`AI used today, ${percent}`} accessibilityState={{ expanded: showUsage }} onPress={() => setShowUsage(!showUsage)} style={round}><UsageRing share={share} /></Tap>}
       <TextInput accessibilityLabel="Message" value={value} onChangeText={set} multiline placeholder="Ask your coach" placeholderTextColor={c.muted}
-        style={{ flex: 1, color: c.ink, paddingLeft: usage ? 4 : 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, fontSize: 16, minHeight: 38, maxHeight: 130 }} />
+        style={{ flex: 1, color: c.ink, paddingLeft: usage ? 4 : 12, paddingRight: 12, paddingTop: 11, paddingBottom: 11, fontSize: 16, minHeight: 44, maxHeight: 130 }} />
       {attach && <>
         <Tap accessibilityRole="button" accessibilityLabel="Speak" onPress={() => attach("say")} style={round}><Icon name="Mic" color={c.muted} /></Tap>
         <Tap accessibilityRole="button" accessibilityLabel="Take photo" onPress={() => attach("photo")} style={round}><Icon name="Camera" color={c.muted} /></Tap>
       </>}
       <Tap accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !ready }} disabled={!ready} onPress={send} style={{ ...round, backgroundColor: c.accent, opacity: ready ? 1 : 0.4 }}>
-        <Icon name="Up" color={c.onAccent} />
+        <Icon name="Send" color={c.onAccent} />
       </Tap>
     </View>
   </View>;

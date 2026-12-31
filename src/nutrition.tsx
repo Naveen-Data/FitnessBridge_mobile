@@ -7,7 +7,7 @@ import { DatedProps, numeric } from "./logs";
 import { codeIn, noCode, Photos, Scanner, systemScan } from "./scan";
 import { canPickPhotos, pickPhotos } from "../health";
 import { Say } from "./voice";
-import { Busy, Button, Card, confirm, Fail, Field, fmt, grid, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
+import { Busy, Button, Card, confirm, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
 import { readMealDraft, writeMealDraft } from "./cache";
 
 type Props = DatedProps & { searchFoods: (query: string) => Promise<NutritionFood[]>; packets: ReturnType<typeof packets>; scrollToTop: () => void;
@@ -239,6 +239,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       clearLabel();
     });
   }
+  /** The packet just scanned, while it is still on the plate. */
+  const scanned = items.some((item) => item.food.sourceId === packet?.food?.sourceId) ? packet?.food : null;
   const fillBarcode = (barcode: string) => { setCamera(null); setValues((current) => ({ ...current, barcode })); };
   /** Look a packet up, or only fill in the number of the food being entered. */
   async function scan(use: "code" | "fill" = "code") {
@@ -357,7 +359,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
     <Tap key={item.food.provider + ":" + item.food.sourceId} accessibilityRole="button" accessibilityLabel={"Add " + item.food.name} onPress={() => add(item)}
       style={{ ...row, justifyContent: "space-between", paddingVertical: 9, borderBottomWidth: 1, borderColor: c.border }}>
       <View style={{ flex: 1 }}><Label bold>{item.food.name}{brandText(item.food.brand) ? " · " + brandText(item.food.brand) : ""}</Label><Label muted size={12}>{detail}</Label></View>
-      <Label bold color={c.accent} size={20}>+</Label>
+      <Icon name="Plus" color={c.accent} />
     </Tap>;
 
   return (
@@ -375,8 +377,8 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {panel !== "quick" && !saying && <>
               <View style={{ ...row, gap: 8 }}>
                 <View style={{ flex: 1 }}><Field title="Search foods" hideTitle value={query} set={setQuery} placeholder={data.zepp?.barcodes ? "Food or barcode" : "Search foods"} /></View>
-                {data.zepp?.spoken && <Button secondary icon="Mic" title="Say what you ate" action={() => setSaying(true)} />}
-                {data.zepp?.barcodes && <Button secondary icon="Barcode" title="Scan a packet" action={() => void scan()} />}
+                {data.zepp?.spoken && <Button secondary iconOnly icon="Mic" title="Say what you ate" action={() => setSaying(true)} />}
+                {data.zepp?.barcodes && <Button secondary iconOnly icon="Barcode" title="Scan a packet" action={() => void scan()} />}
               </View>
               {data.zepp?.barcodes && canPickPhotos() && !query.trim() && link("Use a packet photo from your gallery", () => void fromGallery())}
               {!!typedCode && <Button secondary title={"Look up barcode " + typedCode} action={() => { setQuery(""); void findPacket(typedCode); }} />}
@@ -396,9 +398,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 <Link icon="Close" title={"Remove " + item.food.name} action={() => { setFactsFor(""); setItems((current) => current.filter((_, i) => i !== index)); setPortionFor(null); setOthersFor(null); }} />
               </View>
               <View style={{ ...row, alignItems: "flex-end" }}>
-                <Button secondary title="−" action={() => change(index, { grams: step(item, -1) })} />
+                <Button secondary iconOnly icon="Minus" title="Less" action={() => change(index, { grams: step(item, -1) })} />
                 <Field title="Grams" number value={item.grams} set={(grams) => change(index, { grams })} />
-                <Button secondary title="+" action={() => change(index, { grams: step(item, 1) })} />
+                <Button secondary iconOnly icon="Plus" title="More" action={() => change(index, { grams: step(item, 1) })} />
               </View>
               {!!item.said && <Label muted size={12}>You said “{item.said}”</Label>}
               {!!item.others?.length && (othersFor === index
@@ -433,9 +435,9 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
             {saying && <Say title="What did you eat?" example="two rotis, a bowl of dal and 200 grams of curd" action="Find these foods"
               names={[...recent.map((item) => item.food.name), ...foodWords]} send={findSpoken} close={() => setSaying(false)} />}
             {panel !== "quick" && !saying && <>
-              {packet?.food && <Label muted size={13}>{packet.food.name} is saved in your foods.</Label>}
-              {packet?.food && link("Don't log it, scan another", () => { unplate(packet.food!); setPacket(null); void scan(); })}
-              {packet?.food && data.zepp?.ai && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
+              {scanned && <Label muted size={13}>{scanned.name} is saved in your foods.</Label>}
+              {scanned && link("Don't log it, scan another", () => { unplate(scanned); setPacket(null); void scan(); })}
+              {scanned && data.zepp?.ai && link("Numbers don't match the packet? Photograph the label", () => setCamera("label"))}
               {!query.trim() && panel !== "custom" && !editing && previous && !items.length &&
                 <Button secondary title={`Repeat last ${mealType}: ${previous.name}`} action={() => setItems((previous.ingredients || []).map(toItem))} />}
               {!query.trim() && panel !== "custom" && !items.length && !!recent.length && <View>
@@ -451,7 +453,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
 
             {panel === "custom" && <View style={{ gap: 9 }}>
               {packet && !packet.food && !warnings.length && <Label>This packet is new. {data.zepp?.ai ? "Photograph its label, or fill it in" : "Fill it in"} once, and the next scan will find it.</Label>}
-              {data.zepp?.ai && <Button secondary icon={shots.length ? "Camera" : undefined} title={shots.length ? "Add or change photos" : "Photograph the label"} action={() => setCamera("label")} />}
+              {data.zepp?.ai && <Button secondary icon="Camera" title={shots.length ? "Add or change photos" : "Photograph the label"} action={() => setCamera("label")} />}
               <Photos photos={shots} />
               {!saying && <Waiting text={working} />}
               {warnings.map((text) => <Label key={text} bold size={13}>{text}</Label>)}
@@ -459,7 +461,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
               <Field title="Portion size (g)" placeholder="Empty means per 100 g" number value={values.servingG || ""} set={(value) => setValues({ ...values, servingG: value })} />
               {data.zepp?.barcodes && <View style={{ ...row, alignItems: "flex-end" }}>
                 <Field title="Barcode number" number placeholder="So the next scan finds it" value={values.barcode || ""} set={(value) => setValues({ ...values, barcode: value })} />
-                <Button secondary icon="Barcode" title="Scan" action={() => void scan("fill")} />
+                <Button secondary iconOnly icon="Barcode" title="Scan" action={() => void scan("fill")} />
               </View>}
               {data.zepp?.barcodes && canPickPhotos() && link("Find the barcode in a gallery photo", () => void fromGallery("fill"))}
               {(packet || !!values.brand) && <Field title="Brand" value={values.brand || ""} set={(value) => setValues({ ...values, brand: value })} />}
