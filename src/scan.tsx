@@ -125,7 +125,7 @@ export function Scanner({ mode, onCode, onPhotos, taken, close, title, hint }: P
     <Modal animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg, paddingTop: 60, paddingHorizontal: 18, gap: 14 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
-          <Label bold size={20}>{title ?? (mode === "code" ? "Scan a barcode" : "Photograph the packet")}</Label>
+          <View style={{ flex: 1 }}><Label bold size={20}>{title ?? (mode === "code" ? "Scan a barcode" : "Photograph the packet")}</Label></View>
           <Link icon="Close" title="Close" action={close} />
         </View>
         <Label muted>{mode === "code" ? "Point the camera at the barcode."

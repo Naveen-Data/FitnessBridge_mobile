@@ -98,7 +98,7 @@ export type Snapshot = {
 };
 /** A saved conversation, named after its first question. */
 export type SavedChat = { id: string; title: string; date: string; questions: number };
-export type ZeppStatus = { /** Keeps and compares body composition scans. */ body?: boolean; chats?: boolean; plans?: boolean; review?: boolean; /** Reviews any workout and a day's food, and plans each morning. */ daily?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
+export type ZeppStatus = { /** Keeps and compares body composition scans. */ body?: boolean; /** Knows one when the coach is shown its photo. */ captureScans?: boolean; chats?: boolean; plans?: boolean; review?: boolean; /** Reviews any workout and a day's food, and plans each morning. */ daily?: boolean; routes?: boolean; splits?: boolean; sides?: boolean; portions?: boolean; profile?: boolean; barcodes?: boolean; ai?: boolean; spoken?: boolean; capture?: boolean; login?: boolean; ok: boolean; message: string | null; since: string | null };
 /** Lines ready to show, worked out by the server. "advice" is the AI's comment and "notice" why there is none. */
 export type WorkoutReview = { summary: string; sections: { title: string; lines: string[] }[]; advice?: string; notice?: string };
 /** A coach reply. Older servers send only the text. */
@@ -208,8 +208,8 @@ export async function request<T>(
       throw new Error(
         "Check the date and values. One or more entries are invalid.",
       );
-    if (response.status === 502) {
-      // The server explains itself when the AI could not help; a proxy's own 502 does not.
+    if (response.status === 424 || response.status === 502) {
+      // The server explains itself when the AI could not help (older ones with 502); a proxy's own 502 does not.
       const detail = await response.json().then((body) => body?.detail, () => null);
       if (typeof detail === "string") throw new Error(detail);
     }
@@ -264,7 +264,7 @@ export type HeardWorkout = {
 export type Heard = { daysAgo: number } & (
   | { kind: "food"; mealType: Snapshot["meals"][number]["mealType"] | null; foods: SpokenFood[] }
   | { kind: "workout"; workout: HeardWorkout }
-  | { kind: "label" | "question" });
+  | { kind: "label" | "body_scan" | "question" });
 type UsualFood = { name: string; servingG?: number; servingName?: string };
 export const packets = (config: () => Server) => ({
   find: (code: string) => request<{ sourceId: string; food: NutritionFood | null }>(config(), "nutrition/barcode/" + code),
@@ -272,7 +272,7 @@ export const packets = (config: () => Server) => ({
   spoken: (text: string, usual: UsualFood[]) =>
     request<{ foods: SpokenFood[] }>(config(), "nutrition/spoken", { text, usual }).then((reply) => reply.foods),
   /** Work out what was said or photographed. Nothing is saved. */
-  hear: (entry: { text: string; photos: string[]; exercises: string[]; usual?: UsualFood[]; expect?: "workout" }) =>
+  hear: (entry: { text: string; photos: string[]; exercises: string[]; usual?: UsualFood[]; expect?: "workout"; /** Body scans can be opened. */ scans?: true }) =>
     request<Heard>(config(), "capture", { ...entry, text: entry.text.slice(0, 1000), timeZone: zone() }),
 });
 
