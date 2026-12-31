@@ -4,7 +4,8 @@ import type { NutritionFood, packets, Snapshot } from "./data";
 import { brandText, facts, kcalOf, labelMicros, lastMeal, Meal, mealName, MealType, mealTypeAt, mealTypes, microLabel, microParts, per100, plateFrom, PlateItem, portionOf, recentFoods, step, toItem, usualNames } from "./foods";
 import { DatePicker, FoodSummary, History } from "./insights";
 import { DatedProps, numeric } from "./logs";
-import { Photos, Scanner, systemScan } from "./scan";
+import { codeIn, noCode, Photos, Scanner, systemScan } from "./scan";
+import { canPickPhotos, pickPhotos } from "../health";
 import { Say } from "./voice";
 import { Busy, Button, Card, confirm, Fail, Field, fmt, grid, Label, Link, row, Segmented, Tap, Theme, Waiting } from "./ui";
 import { readMealDraft, writeMealDraft } from "./cache";
@@ -243,6 +244,18 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
   async function scan(use: "code" | "fill" = "code") {
     if (!(await systemScan((code) => void (use === "fill" ? fillBarcode(code) : findPacket(code)), () => fail("That code has no product number in it. Scan the striped barcode, or type the number under it.")))) setCamera(use);
   }
+  /** The same from photos already taken. Without a barcode, a packet's photos are read as its label. */
+  async function fromGallery(use: "code" | "fill" = "code") {
+    try {
+      const picked = await pickPhotos(use === "fill" ? 1 : 3), code = codeIn(picked);
+      if (!picked.length) return;
+      if (code) { if (use === "fill") fillBarcode(code); else await findPacket(code); }
+      else if (use === "code" && data.zepp?.ai) await readPacket(picked.map((photo) => photo.image));
+      else fail(noCode);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "The photo could not be opened.");
+    }
+  }
   async function findPacket(code: string) {
     setCamera(null);
     clearLabel();
@@ -365,6 +378,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 {data.zepp?.spoken && <Button secondary icon="Mic" title="Say what you ate" action={() => setSaying(true)} />}
                 {data.zepp?.barcodes && <Button secondary icon="Barcode" title="Scan a packet" action={() => void scan()} />}
               </View>
+              {data.zepp?.barcodes && canPickPhotos() && !query.trim() && link("Use a packet photo from your gallery", () => void fromGallery())}
               {!!typedCode && <Button secondary title={"Look up barcode " + typedCode} action={() => { setQuery(""); void findPacket(typedCode); }} />}
               {!!status && <Label muted>{status}</Label>}
               {results.map((food) => foodRow(
@@ -447,6 +461,7 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
                 <Field title="Barcode number" number placeholder="So the next scan finds it" value={values.barcode || ""} set={(value) => setValues({ ...values, barcode: value })} />
                 <Button secondary icon="Barcode" title="Scan" action={() => void scan("fill")} />
               </View>}
+              {data.zepp?.barcodes && canPickPhotos() && link("Find the barcode in a gallery photo", () => void fromGallery("fill"))}
               {(packet || !!values.brand) && <Field title="Brand" value={values.brand || ""} set={(value) => setValues({ ...values, brand: value })} />}
               {!!values.servingG && <Segmented value={values.per === "100" ? "100" : "serving"} set={switchColumn} options={[["100", "Values per 100 g"], ["serving", `Per ${values.servingG} g`]]} />}
               <Label muted size={12}>{shots.length ? "These are" : "Enter"} the values for {values.servingG && values.per !== "100" ? values.servingG + " g" : "100 g"}.</Label>

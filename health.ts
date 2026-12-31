@@ -9,6 +9,7 @@ interface HealthModule {
   syncNow():Promise<string>
   startWorkout(activity:string,high:number,low:number,gps:boolean):Promise<void>
   routeImage(routes:number[][][],title:string,stats:string,maxHeartRate:number):Promise<string>
+  pickPhotos(limit:number):Promise<PickedPhoto[]>
   startBreak():Promise<void>
   startSet():Promise<void>
   setRest(seconds:number):Promise<void>
@@ -37,6 +38,11 @@ export function onHealthSynced(callback:()=>void): () => void {
 }
 export const startWorkout = (activity:string,high:number,low:number,gps:boolean) => health().startWorkout(activity,high,low,gps)
 export const routeImage = (routes:number[][][],title:string,stats:string,maxHeartRate=0) => health().routeImage(routes,title,stats,maxHeartRate)
+/** A photo from the gallery as a data URL, with the barcodes seen in it. */
+export type PickedPhoto = { image:string; codes:{data:string;type:string}[] }
+export const canPickPhotos = () => !!optionalHealth()
+/** Empty when nothing was chosen. */
+export const pickPhotos = (limit:number) => health().pickPhotos(limit)
 export const startBreak = () => health().startBreak()
 export const startSet = () => health().startSet()
 /** Alert when this much rest is over; 0 for none. */
