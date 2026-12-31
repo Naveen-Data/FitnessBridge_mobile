@@ -11,7 +11,7 @@ import { setRest, WorkoutStatus } from "../health";
 export function PlannedLine({ move }: { move: PlanDay["exercises"][number] }) {
   return <View style={{ ...row, justifyContent: "space-between", alignItems: "flex-start" }}>
     <View style={{ flex: 1 }}><Label size={14}>{move.name}</Label></View>
-    <Label size={13} muted>{move.sets > 1 ? `${move.sets} × ` : ""}{move.reps.replace(/ (each|per) (leg|arm|side)/, "/side")}{move.weightKg ? ` · ${fmt(move.weightKg)} kg` : ""}</Label>
+    <Label size={13} muted>{move.sets > 1 || move.type === "strength" ? `${move.sets} × ` : ""}{move.reps.replace(/ (each|per) (leg|arm|side)/, "/side")}{move.weightKg ? ` · ${fmt(move.weightKg)} kg` : ""}</Label>
   </View>;
 }
 
@@ -20,6 +20,8 @@ export const planLabel = (day: Pick<PlanDay, "day">) => {
   const date = planDate(day);
   return !date ? day.day : date === localDate() ? "Today" : new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 };
+/** What was changed for last night's sleep and recovery. */
+export const eased = { easier: "One set less today", light: "About half the work today", rest: "Rest today" };
 const liftable = (day: PlanDay) => plannedMoves(day, () => undefined).length > 0;
 /** Today has planned sets to start. */
 export const liftsToday = (week: Week) => week.days.some((day) => planDate(day) === localDate() && liftable(day));
@@ -29,16 +31,22 @@ export function PlannedDay({ week, start, adjust }: { week: Week; start?: (day: 
   const today = week.days.find((day) => planDate(day) === localDate());
   const [picked, setPicked] = useState<PlanDay | null>(null);
   const [choosing, setChoosing] = useState(false);
-  const day = picked ?? today;
+  const [asPlanned, setAsPlanned] = useState(false);
+  const day = picked ?? (asPlanned ? today?.full : undefined) ?? today;
   if (!day) return null;
-  const others = week.days.filter((other) => other !== day && liftable(other));
+  const others = week.days.filter((other) => other !== day && other !== today && liftable(other));
   return <Card title={picked ? "Planned workout" : "Today's plan"} wide>
     <Label bold>{day.focus}</Label>
+    {!!day.level && <View style={{ gap: 2 }}>
+      <Label bold size={14}>{eased[day.level]}</Label>
+      {day.reasons?.map((reason) => <Label key={reason} muted size={13}>{reason}</Label>)}
+    </View>}
     {day.exercises.map((move, at) => <PlannedLine key={at} move={move} />)}
     {liftable(day) && <>
       {start && <Button title="Start this workout" action={() => start(day)} />}
       <Button secondary title={start ? "Adjust first" : "Use this workout"} action={() => adjust(day)} />
     </>}
+    {!picked && !!today?.full && <Link title={asPlanned ? "Go back to the lighter day" : "Do the full workout instead"} action={() => setAsPlanned(!asPlanned)} />}
     {!!others.length && <Link title={choosing ? "Close" : "Do another day's workout"} action={() => setChoosing(!choosing)} />}
     {choosing && others.map((other, at) => <Tap key={at} accessibilityRole="button" onPress={() => { setPicked(other); setChoosing(false); }} style={{ ...row, justifyContent: "space-between", borderTopWidth: 1, borderColor: "transparent", paddingVertical: 8 }}>
       <View style={{ flex: 1 }}><Label>{other.focus}</Label></View><Label size={13} muted>{planLabel(other)}</Label>

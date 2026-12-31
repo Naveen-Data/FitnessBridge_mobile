@@ -4,6 +4,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Week, Workout } from "./data";
 import { awaitingBand, besideUsual, hourTicks, usual } from "./metrics";
+import { eased } from "./session";
 import { planDate } from "./stats";
 import { Bar, Button, Card, dayName, Dot, duration, fmt, grid, Hue, Label, Link, row, Segmented, Theme, Tile, Tap, Waiting } from "./ui";
 
@@ -445,10 +446,13 @@ export function Today({
   date,
   setDate,
   loadPlan,
+  morning,
 }: {
   data?: Snapshot;
   /** The approved week, on servers that make plans. */
   loadPlan?: () => Promise<Week | null>;
+  /** The coach's plan for the day. */
+  morning?: React.ReactNode;
   open: (tab: "Recovery" | "Nutrition" | "Training" | "Coach" | "Settings", weigh?: boolean) => void;
   last: string;
   syncing: boolean;
@@ -458,7 +462,8 @@ export function Today({
   const c = useContext(Theme);
   const [week, setWeek] = useState<Week | null>(null);
   const plans = !!loadPlan;
-  useEffect(() => { if (plans) loadPlan?.().then(setWeek, () => undefined); }, [plans]);
+  // Again when new data comes in: last night's sleep can make today lighter.
+  useEffect(() => { if (plans) loadPlan?.().then(setWeek, () => undefined); }, [plans, data?.days]);
   if (!data && syncing) return <Waiting text="Loading your data…" />;
   if (!data) return <View style={grid}><Card title="Connect your private server">
     <Label muted>Set it up in Settings to log meals and workouts and see your trends.</Label>
@@ -469,7 +474,7 @@ export function Today({
   const title = (text: string) => <Label bold size={17}>{text}</Label>;
   const isToday = date === localDate();
   const planned = isToday ? week?.days.find((item) => planDate(item) === date) : undefined;
-  const types = (planned?.exercises ?? []).map((move) => move.type ?? "strength");
+  const types = ((planned?.full ?? planned)?.exercises ?? []).map((move) => move.type ?? "strength");
   const toTrain = planned && types.some((type) => type !== "custom") && !workouts.some((workout) => workout.activityType !== "custom" && types.includes(workout.activityType ?? "strength"));
   const eaten = data.meals.some((meal) => meal.date === date) || !!day?.calories, target = (day?.targets ?? data.goals).calories;
   return (
@@ -480,8 +485,9 @@ export function Today({
         <Label muted>Your band has not synced with Zepp yet. Open Zepp, let it sync, then come back. This page updates by itself.</Label>
         <Button title="Open Zepp" action={() => void openZepp()} />
       </Card></View>}
+      {morning}
       {toTrain && <View style={grid}><Card><View style={{ ...row, justifyContent: "space-between" }}>
-        <View style={{ flex: 1, gap: 3 }}>{title("Today’s workout")}<Label muted size={14}>{planned.focus} · {planned.exercises.length === 1 ? "1 exercise" : planned.exercises.length + " exercises"}</Label></View>
+        <View style={{ flex: 1, gap: 3 }}>{title("Today’s workout")}<Label muted size={14}>{planned.focus}{planned.level === "rest" ? "" : planned.exercises.length === 1 ? " · 1 exercise" : ` · ${planned.exercises.length} exercises`}</Label>{!!planned.level && <Label size={13}>{eased[planned.level]}, for your recovery</Label>}</View>
         <Button title="Open" action={() => open("Training")} />
       </View></Card></View>}
       <View style={grid}><Card>

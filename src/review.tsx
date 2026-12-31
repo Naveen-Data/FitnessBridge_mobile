@@ -3,13 +3,13 @@ import { View } from "react-native";
 import type { Workout, WorkoutReview } from "./data";
 import { Label, Theme, Waiting } from "./ui";
 
-/** How a strength workout went and what to lift next. The numbers come first; the coach's words follow. */
+/** How a workout went and what to do next. The coach's words are kept on the server; only a new workout waits for them. */
 export function Review({ workout, load, ai }: { workout: Workout; load: (id: number, explain: boolean) => Promise<WorkoutReview>; ai: boolean }) {
   const c = React.useContext(Theme);
   const [review, setReview] = useState<WorkoutReview | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
-  const id = workout.id as number, sets = JSON.stringify(workout.exercises);
+  const id = workout.id as number, done = JSON.stringify([workout.exercises, workout.duration, workout.activityData?.distanceKm]);
   useEffect(() => {
     let current = true;
     void (async () => {
@@ -18,7 +18,7 @@ export function Review({ workout, load, ai }: { workout: Workout; load: (id: num
         if (!current) return;
         setReview(found);
         setError("");
-        if (!ai) return;
+        if (!ai || found.advice) return;
         setAsking(true);
         const explained = await load(id, true);
         if (current) setReview(explained);
@@ -29,9 +29,9 @@ export function Review({ workout, load, ai }: { workout: Workout; load: (id: num
       }
     })();
     return () => { current = false; };
-    // Edited sets need a new review; `load` is a new function on every render.
+    // An edited workout needs a new review; `load` is a new function on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sets, ai]);
+  }, [id, done, ai]);
   if (!review) return error ? <Label muted size={13}>{error}</Label> : <Waiting text="Reviewing your workout…" />;
   return <View style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
     <View style={{ gap: 2 }}><Label bold>Workout review</Label><Label muted size={13}>{review.summary}</Label></View>
