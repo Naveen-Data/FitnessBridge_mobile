@@ -48,7 +48,7 @@ function Rows({ rows }: { rows: BodyScan["rows"] }) {
 }
 
 /** Body composition sheets, such as InBody's: photographed, checked, kept on the server and compared by the coach. */
-export function BodyScans({ server, toTop }: { server: Server; /** The card changes height when the form opens or closes. */ toTop: () => void }) {
+export function BodyScans({ server, toTop, photos, taken }: { server: Server; /** Handed over from the Coach, read at once. */ photos?: string[]; taken: () => void; /** The card changes height when the form opens or closes. */ toTop: () => void }) {
   const c = useContext(Theme), fail = useContext(Fail);
   const [scans, setScans] = useState<BodyScan[] | null>(null);
   const [picked, setPicked] = useState("");
@@ -59,7 +59,6 @@ export function BodyScans({ server, toTop }: { server: Server; /** The card chan
   const [working, setWorking] = useState("");
   const [said, setSaid] = useState<{ of: string; review: Advice | null; notice: string | null } | null>(null);
 
-  useEffect(() => { request<BodyScan[]>(server, "body").then(setScans, () => undefined); }, [server]);
   // The coach's words belong to the newest scan and everything before it.
   const latest = scans?.[0]?.date, of = JSON.stringify(scans?.map((scan) => [scan.date, scan.values]));
   useEffect(() => {
@@ -85,6 +84,12 @@ export function BodyScans({ server, toTop }: { server: Server; /** The card chan
       show({ ...found, date: found.date ?? "", values: typed(found.values) });
     });
   };
+  useEffect(() => {
+    request<BodyScan[]>(server, "body").then((found) => {
+      setScans(found);
+      if (photos) { taken(); read(photos); }
+    }, () => { if (photos) fail("Could not open your body scans. Try again."); });
+  }, [server]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => {
     const { date, earlier, was } = draft!;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > localDate()) throw new Error("Enter the test date as YYYY-MM-DD, not in the future.");

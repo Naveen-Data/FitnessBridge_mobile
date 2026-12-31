@@ -113,16 +113,22 @@ type CaptureProps = Omit<Parameters<typeof Say>[0], "send" | "close"> & {
   photoTitle: string; photoHint: string;
   /** Throws when nothing usable was found; the words and photos are then kept for another try. */
   send: (text: string, photos: string[]) => Promise<void>;
-  /** Opens one of the two at once, for a screen with its own mic and camera buttons. */
-  start?: "say" | "photo"; onClose?: () => void;
+  /** Opens one of the two at once, for a screen with its own mic and camera buttons. A new object for each press. */
+  start?: { how: "say" | "photo" }; onClose?: () => void;
 };
 /** A mic and a camera button, and what each one opens. */
 export function Capture({ photoTitle, photoHint, send, start, onClose, ...say }: CaptureProps) {
   const fail = useContext(Fail), busy = useContext(Busy);
-  const [open, setOpen] = useState<"say" | "photo" | null>(start ?? null);
+  const [open, setOpen] = useState<"say" | "photo" | null>(start?.how ?? null);
   const dismiss = () => { setOpen(null); onClose?.(); };
   const [working, setWorking] = useState("");
   const [shots, setShots] = useState<string[]>([]);
+  // Pressed again after a try that failed: open it again, with the photos so far.
+  const [pressed, setPressed] = useState(start);
+  if (start !== pressed) {
+    setPressed(start);
+    if (start && !working) setOpen(start.how);
+  }
   async function use(text: string, photos: string[]) {
     if (photos.length) { setOpen(null); setShots(photos); }
     setWorking(photos.length ? "Reading the photo… this can take half a minute." : "Working it out…");
