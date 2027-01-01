@@ -77,7 +77,9 @@ function DayBars({ dates, value, text, color, height = 86, labels = 7 }: {
       {below > 0 && <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: zero, height: 1, backgroundColor: c.muted }} />}
     </View>
     <View style={{ flexDirection: "row", gap }}>
-      {dates.filter((_, at) => at % every === 0).map((date, at) => {
+      {/* Two labels name the ends of the chart. */}
+      {labels === 2 && every > 1 ? <View style={{ flex: 1, flexDirection: "row", justifyContent: "space-between" }}>{[dates[0], dates[dates.length - 1]].map((date) => <Label key={date} size={12} muted line>{shortDate(date)}</Label>)}</View>
+      : dates.filter((_, at) => at % every === 0).map((date, at) => {
         const wide = Math.min(every, dates.length - at * every);
         return <View key={date} style={{ flex: wide, alignItems: every === 1 ? "center" : "flex-start" }}>
           {every === 1 ? <><Label size={12} muted line>{new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" })}</Label><Label size={12} muted line>{Number(date.slice(8))}</Label></>
@@ -485,7 +487,7 @@ export function Today({
   const day = data.days.find((d) => d.date === date);
   const workouts = data.workouts.filter((workout) => workout.date === date);
   const title = (text: string) => <Label bold size={17}>{text}</Label>;
-  const isToday = date === localDate();
+  const isToday = date === localDate(), missing = isToday ? "Not synced yet" : "Not recorded";
   const planned = isToday ? week?.days.find((item) => planDate(item) === date) : undefined;
   const types = ((planned?.full ?? planned)?.exercises ?? []).map((move) => move.type ?? "strength");
   const toTrain = planned && types.some((type) => type !== "custom") && !workouts.some((workout) => workout.activityType !== "custom" && types.includes(workout.activityType ?? "strength"));
@@ -498,7 +500,6 @@ export function Today({
         <Label muted>Your band has not synced with Zepp yet. Open Zepp, let it sync, then come back. This page updates by itself.</Label>
         <Button title="Open Zepp" action={() => void openZepp()} />
       </Card></View>}
-      {morning}
       {toTrain && <View style={grid}><Card><View style={{ ...row, justifyContent: "space-between" }}>
         <View style={{ flex: 1, gap: 3 }}>{title("Today’s workout")}<Label muted size={14}>{planned.focus}{planned.level === "rest" ? "" : planned.exercises.length === 1 ? " · 1 exercise" : ` · ${planned.exercises.length} exercises`}</Label>{!!planned.level && <Label size={13}>{eased[planned.level]}, for your recovery</Label>}</View>
         <Button title="Open" action={() => open("Training")} />
@@ -512,17 +513,18 @@ export function Today({
           <Button secondary={!!toTrain} title="Log a meal" action={() => open("Nutrition")} />
         </View>}
       </Card></View>
+      {morning}
       {title("Body")}
       <View style={grid}>
-        <Tile title="Steps" value={fmt(day?.steps)} hue="steps" />
-        <Tile title="Active" value={fmt(day?.activeCalories)} unit="kcal" hue="energy" />
-        <Tile title="Weight" value={fmt(day?.weight)} unit="kg" hue="weight" action={() => open("Nutrition", true)} />
+        <Tile title="Steps" value={fmt(day?.steps)} hue="steps" missing={missing} />
+        <Tile title="Active" value={fmt(day?.activeCalories)} unit="kcal" hue="energy" missing={missing} />
+        <Tile title="Weight" value={fmt(day?.weight)} unit="kg" hue="weight" missing={missing} action={() => open("Nutrition", true)} />
       </View>
       {title("Sleep and recovery")}
       <View style={grid}>
-        <Tile title="Sleep" value={duration(day?.sleep)} hue="sleep" action={() => open("Recovery")} />
-        <Tile title="Rest HR" value={fmt(day?.restingHeartRate)} unit="bpm" hue="heart" action={() => open("Recovery")} />
-        <Tile title="HRV" value={fmt(day?.hrv)} unit="ms" hue="hrv" action={() => open("Recovery")} />
+        <Tile title="Sleep" value={duration(day?.sleep)} hue="sleep" missing={missing} action={() => open("Recovery")} />
+        <Tile title="Rest HR" value={fmt(day?.restingHeartRate)} unit="bpm" hue="heart" missing={missing} action={() => open("Recovery")} />
+        <Tile title="HRV" value={fmt(day?.hrv)} unit="ms" hue="hrv" missing={missing} action={() => open("Recovery")} />
       </View>
       <View style={grid}><Card>
         <View style={{ ...row, justifyContent: "space-between" }}>{title("Workouts")}<Link title={date === localDate() ? "Start one" : "Open training"} action={() => open("Training")} /></View>

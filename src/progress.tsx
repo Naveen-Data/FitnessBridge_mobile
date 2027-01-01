@@ -45,6 +45,7 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   const [editing, setEditing] = useState(false);
   const [heatmap, setHeatmap] = useState("");
   const [message, setMessage] = useState("");
+  const [back, setBack] = useState(0);
   useEffect(() => { void savedTargets().then(setTargets).catch(() => {}); }, []);
   const change = (next: typeof defaultTargets) => {
     setTargets(next);
@@ -55,7 +56,9 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
   const current = week(workouts, weekOf(today));
   const best = records(workouts);
   const trained = new Set(workouts.map((workout) => workout.date));
-  const [year, month] = today.split("-").map(Number);
+  const [thisYear, thisMonth] = today.split("-").map(Number);
+  const shown = new Date(thisYear, thisMonth - 1 - back, 1);
+  const year = shown.getFullYear(), month = shown.getMonth() + 1;
   const blanks = (new Date(year, month - 1, 1).getDay() + 6) % 7;
   const days = new Date(year, month, 0).getDate();
 
@@ -92,12 +95,16 @@ export function ProgressCard({ workouts }: { workouts: Workout[] }) {
       <View style={{ flex: 1 }}><Field title="Max HR (bpm)" number value={targets.maxHr} set={(maxHr) => change({ ...targets, maxHr })} /></View>
     </View>}
   </Card>
-  <Card title={new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
+  <Card title={shown.toLocaleDateString(undefined, { month: "long", year: "numeric" })}>
+    <View style={{ ...row, justifyContent: "space-between" }}>
+      <Link icon="Left" title="Previous month" action={() => setBack(back + 1)} />
+      {back > 0 && <Link icon="Right" title="Next month" action={() => setBack(back - 1)} />}
+    </View>
     <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
       {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <View key={name} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}><Label size={12} muted line>{name}</Label></View>)}
       {Array.from({ length: blanks + days }, (_, i) => {
         const number = i - blanks + 1;
-        const done = number > 0 && trained.has(today.slice(0, 8) + String(number).padStart(2, "0"));
+        const done = number > 0 && trained.has(`${year}-${String(month).padStart(2, "0")}-${String(number).padStart(2, "0")}`);
         return <View key={i} style={{ width: "14.28%", alignItems: "center", paddingVertical: 4 }}>
           <View style={{ width: 28, height: 28, borderRadius: 14, justifyContent: "center", alignItems: "center", backgroundColor: done ? c.accent : "transparent" }}>
             <Label size={12} bold={done} color={done ? c.onAccent : c.muted}>{number > 0 ? number : ""}</Label>
