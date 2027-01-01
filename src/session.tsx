@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from "react";
 import { TextInput, View } from "react-native";
 import { localDate, PlanDay, Week } from "./data";
 import { MIN_SET, nextPeriod } from "./metrics";
-import { DraftExercise, planDate, plannedMoves } from "./stats";
+import { DraftExercise, picksFor, planDate, plannedMoves } from "./stats";
 import { Button, Card, fmt, Icon, Label, Link, row, Tap, Theme } from "./ui";
 import { clock } from "./workout";
 import { setRest, WorkoutStatus } from "../health";
@@ -55,20 +55,44 @@ export function PlannedDay({ week, start, adjust }: { week: Week; start?: (day: 
   </Card>;
 }
 
-/** A number changed by tapping, or typed. */
-function Stepper({ title, value, step, set }: { title: string; value: string; step: number; set: (value: string) => void }) {
+/** One row of numbers for whichever box is being set. Give it a key per box, so the numbers stay put while tapping. */
+export function NumberPicks({ title, field, value, target, set }: { title: string; field: "reps" | "repsRight" | "weight"; value: string; target?: string; set: (value: string) => void }) {
   const c = useContext(Theme);
-  const by = (amount: number) => set(String(Math.max(0, Math.round(((Number(value.replace(",", ".")) || 0) + amount) * 100) / 100)));
-  const button = (icon: "Plus" | "Minus", amount: number) => <Tap accessibilityRole="button" accessibilityLabel={`${title} ${amount > 0 ? "up" : "down"} ${step}`} onPress={() => by(amount)}
-    style={{ width: 44, height: 48, alignItems: "center", justifyContent: "center" }}><Icon name={icon} color={c.accent} /></Tap>;
-  return <View style={{ flex: 1, minWidth: 135, gap: 5 }}>
-    <Label size={13} muted bold>{title}</Label>
-    <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: c.soft, borderRadius: 14 }}>
-      {button("Minus", -step)}
-      <TextInput accessibilityLabel={title} value={value} onChangeText={set} keyboardType="decimal-pad" selectTextOnFocus placeholder="–" placeholderTextColor={c.muted}
-        style={{ flex: 1, minWidth: 0, height: 48, padding: 0, textAlign: "center", fontSize: 20, fontWeight: "700", color: c.ink }} />
-      {button("Plus", step)}
+  const [first] = useState(value);
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+    {picksFor(field, first, target).map((option) => {
+      const chosen = value !== "" && Number(value.replace(",", ".")) === option;
+      return <Tap key={option} accessibilityRole="button" accessibilityLabel={`${title} ${option}`} accessibilityState={{ selected: chosen }} onPress={() => set(String(option))}
+        style={{ minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 12, borderWidth: 1.5, borderColor: chosen ? c.accent : "transparent", backgroundColor: chosen ? c.fill : c.soft }}>
+        <Label size={16} bold={chosen}>{option}</Label>
+      </Tap>;
+    })}
+  </View>;
+}
+
+/** The set's numbers side by side. Tap one to choose it from the row below, and again to type it. */
+function SetNumbers({ set, target, change }: { set: DraftExercise["sets"][number]; target?: string; change: (field: "reps" | "repsRight" | "weight", value: string) => void }) {
+  const c = useContext(Theme);
+  const [box, setBox] = useState<"reps" | "repsRight" | "weight">("reps");
+  const [typing, setTyping] = useState(false);
+  const boxes = [["reps", set.repsRight === undefined ? "Reps" : "Left reps"], ...(set.repsRight === undefined ? [] : [["repsRight", "Right reps"]]), ["weight", "Load (kg)"]] as ["reps" | "repsRight" | "weight", string][];
+  const [field, title] = boxes.find(([name]) => name === box) ?? boxes[0];
+  return <View style={{ gap: 10 }}>
+    <View style={{ flexDirection: "row", gap: 8 }}>
+      {boxes.map(([name, label]) => {
+        const on = name === field, style = { height: 52, borderRadius: 14, borderWidth: 1.5, borderColor: on ? c.accent : "transparent", backgroundColor: c.soft };
+        const value = set[name] ?? "";
+        return <View key={name} style={{ flex: 1, gap: 5 }}>
+          <Label size={13} muted bold>{label}</Label>
+          {on && typing
+            ? <TextInput accessibilityLabel={label} autoFocus selectTextOnFocus value={value} onChangeText={(text) => change(name, text)} onBlur={() => setTyping(false)} keyboardType="decimal-pad" style={{ ...style, padding: 0, textAlign: "center", fontSize: 22, fontWeight: "700", color: c.ink }} />
+            : <Tap accessibilityRole="button" accessibilityLabel={`${label} ${value || "not set"}`} accessibilityHint={on ? "Type another number" : "Choose from the numbers below"} accessibilityState={{ selected: on }} onPress={() => { if (on) setTyping(true); else { setBox(name); setTyping(false); } }} style={{ ...style, alignItems: "center", justifyContent: "center" }}>
+              <Label size={22} bold>{value || "–"}</Label>
+            </Tap>}
+        </View>;
+      })}
     </View>
+    <NumberPicks key={field} title={title} field={field} value={set[field] ?? ""} target={target} set={(value) => { setTyping(false); change(field, value); }} />
   </View>;
 }
 
@@ -149,11 +173,7 @@ export function SetPanel({ status, moves, focus, startSet, finishSet, adjust, ad
       </Tap>)}
       <Tap accessibilityRole="button" accessibilityLabel="Add a set" onPress={() => addSet(index)} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}><Icon name="Plus" color={c.accent} /></Tap>
     </View>
-    {set && <View style={{ ...row, flexWrap: "wrap", alignItems: "flex-start" }}>
-      <Stepper title={set.repsRight === undefined ? "Reps" : "Left reps"} step={1} value={set.reps} set={(value) => adjust(index, setAt, "reps", value)} />
-      {set.repsRight !== undefined && <Stepper title="Right reps" step={1} value={set.repsRight} set={(value) => adjust(index, setAt, "repsRight", value)} />}
-      <Stepper title="Load (kg)" step={2.5} value={set.weight} set={(value) => adjust(index, setAt, "weight", value)} />
-    </View>}
+    {set && <SetNumbers key={`${move.name} ${setAt}`} set={set} target={move.target} change={(field, value) => adjust(index, setAt, field, value)} />}
 
     {next >= 0 && (working || unlogged
       ? <Button title={working ? "Set done" : "Log the set you timed"} action={() => void finish()} />

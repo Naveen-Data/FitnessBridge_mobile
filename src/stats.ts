@@ -123,6 +123,15 @@ export function trainedSince(workouts: Workout[], since: string): Partial<Record
 /** Change one set. A new weight also goes to the sets after it that had the same one and are still to do. */
 export const adjustSet = (sets: DraftSet[], at: number, field: "reps" | "repsRight" | "weight", value: string): DraftSet[] =>
   sets.map((set, n) => n === at || (field === "weight" && n > at && set.period === undefined && set.weight === sets[at].weight) ? { ...set, [field]: value } : set);
+/** Numbers to offer for the box being set: around what it holds, else what the coach asked for. */
+export function picksFor(field: "reps" | "repsRight" | "weight", value: string, target?: string) {
+  const weight = field === "weight", step = weight ? 2.5 : 1;
+  const aim = weight ? [] : (target?.match(/\d+/g) ?? []).slice(0, 2).map(Number);
+  const now = Number(value.replace(",", ".") || NaN);
+  const base = Number.isFinite(now) ? now : aim[0] ?? 10;
+  const around = [-3, -2, -1, 0, 1, 2, 3, 4].map((n) => Math.round((base + n * step) * 100) / 100);
+  return [...new Set([...around, ...aim])].filter((n) => n > 0 || (weight && n === 0)).sort((a, b) => a - b);
+}
 /** The sets that were done, once some were timed: what was only suggested must not be logged. */
 export const doneMoves = (moves: DraftExercise[]) => moves.some((move) => move.sets.some((set) => set.period !== undefined))
   ? moves.map((move) => ({ ...move, sets: move.sets.filter((set) => !set.suggested || set.period !== undefined) })).filter((move) => move.sets.length)

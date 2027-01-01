@@ -10,7 +10,7 @@ import { activityLine, clockText, effort, nextPeriod, summary } from "./metrics"
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
 import { Review } from "./review";
-import { liftsToday, PlannedDay, SetPanel } from "./session";
+import { liftsToday, NumberPicks, PlannedDay, SetPanel } from "./session";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -184,15 +184,6 @@ type ActivityField = { key: string; title: string; number?: boolean; options?: s
 function ChoiceScroll({ children }: React.PropsWithChildren) {
   return <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...row, paddingRight: 8 }}>{children}</ScrollView>;
 }
-function ValueSelector({ title, value, set, values, hideTitle, picks }: { title: string; value: string; set: (value: string) => void; values: number[]; hideTitle: boolean; picks: boolean }) {
-  const c = React.useContext(Theme);
-  return <View style={{ flex: 1, minWidth: 70, gap: 5 }}>
-    <Field title={title} hideTitle={hideTitle} number value={value} set={set} />
-    {picks && <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ ...row, gap: 6, paddingRight: 5 }}>
-      {values.map((option) => <Tap key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} hitSlop={{ top: 4, bottom: 4 }} style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Tap>)}
-    </ScrollView>}
-  </View>;
-}
 const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
   running: [
     { key: "runType", title: "Running type", options: ["Outdoor", "Treadmill", "Trail", "Interval"] },
@@ -266,6 +257,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   const [workoutDay, setWorkoutDay] = useState("Push");
   const [setupOpen, setSetupOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState<number | null>(null);
+  /** The box being set in the exercise list, so one row of numbers can follow it. */
+  const [box, setBox] = useState<{ name: string; set: number; field: "reps" | "repsRight" | "weight" } | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [muscleGroups, setMuscleGroups] = useState(defaultGroups.Push);
   const [activityData, setActivityData] = useState<Record<string, string>>({});
   const [mergeSelectionOpen, setMergeSelectionOpen] = useState(false);
@@ -382,17 +376,6 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   // Typing searches every exercise, not only the muscle groups picked for today.
   const searchable = exerciseSearch.trim() ? [...new Set([...exerciseOptions, ...Object.values(groupExercises).flat()])] : exerciseOptions;
   const visibleExercises = searchable.filter((item) => !(swapping !== null && moves.some((move) => move.name.toLowerCase() === item.toLowerCase())) && item.toLowerCase().includes(exerciseSearch.trim().toLowerCase()));
-  const repOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
-  function loadOptions(exerciseName: string) {
-    const counts = new Map<number, number>();
-    for (const workout of relevantWorkouts) for (const exercise of workout.exercises || []) {
-      if (exercise.name.toLowerCase() !== exerciseName.toLowerCase()) continue;
-      for (const set of exercise.sets) counts.set(set.weight, (counts.get(set.weight) || 0) + 1);
-    }
-    return counts.size
-      ? [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 16).map(([weight]) => weight)
-      : [0, 2.5, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100];
-  }
   function closePicker() {
     setExercisePickerOpen(false);
     setExerciseSearch("");
@@ -421,8 +404,16 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
       });
       return [...(finished.length ? [{ ...move, sets: finished }] : []), { ...newMove, sets, ...(move.rest ? { rest: move.rest } : {}) }];
     }));
-    if (running) setFocus(exerciseName); else setExpandedExercise(exerciseName);
+    // Not while a set is being timed: "Set done" must still mean the exercise it was started on.
+    if (!running) setExpandedExercise(exerciseName); else if (live.status?.phase !== "working") setFocus(exerciseName);
     closePicker();
+  }
+  function shift(from: number, by: number) {
+    const next = [...moves];
+    [next[from], next[from + by]] = [next[from + by], next[from]];
+    setMoves(next);
+    setMoreOpen(null);
+    setFocus(null);
   }
   function setPreset(index: number, count: number, reps: number) {
     const current = moves[index];
@@ -761,13 +752,24 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           <View style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
             <View style={{ ...row, justifyContent: "space-between" }}>
               <Label bold>Exercises{moves.length ? " · " + moves.length : ""}</Label>
-              <Link icon={exercisePickerOpen ? "Close" : "Plus"} title={exercisePickerOpen ? "Close" : "Add exercise"} action={() => { if (exercisePickerOpen) closePicker(); else setExercisePickerOpen(true); }} />
+              <View style={{ ...row, gap: 16 }}>
+                {moves.length > 1 && live.status?.phase !== "working" && <Link title={reordering ? "Done" : "Reorder"} action={() => setReordering(!reordering)} />}
+                <Link icon={exercisePickerOpen ? "Close" : "Plus"} title={exercisePickerOpen ? "Close" : "Add exercise"} action={() => { if (exercisePickerOpen) closePicker(); else { setReordering(false); setExercisePickerOpen(true); } }} />
+              </View>
             </View>
             {exercisePickerOpen && !(guided && swapping !== null) && picker}
             {moves.map((move, index) => {
             const previous = move.name ? previousExercise(move.name) : undefined;
             const expanded = expandedExercise === move.name;
             const finished = move.sets.filter((set) => set.period !== undefined).length;
+            if (reordering && moves.length > 1 && live.status?.phase !== "working") return <View key={move.name} style={{ ...row, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
+              <View style={{ flex: 1 }}><Label bold>{move.name}</Label></View>
+              {([["Up", -1], ["Down", 1]] as const).map(([icon, by]) => {
+                const off = index + by < 0 || index + by >= moves.length;
+                return <Tap key={icon} accessibilityRole="button" accessibilityLabel={`Move ${move.name} ${icon.toLowerCase()}`} accessibilityState={{ disabled: off }} disabled={off} onPress={() => shift(index, by)}
+                  style={{ width: 48, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: c.soft, opacity: off ? 0.35 : 1 }}><Icon name={icon} color={c.accent} /></Tap>;
+              })}
+            </View>;
             return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
               <View style={{ ...row }}><Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => {
                 if (!guided || expanded || finished === move.sets.length) return setExpandedExercise(expanded ? null : move.name);
@@ -784,10 +786,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 7 }}>
                 <View style={{ ...row, alignItems: "flex-start" }}>
                   <View style={{ width: 20, paddingTop: setIndex ? 13 : 37 }}><Label bold muted>{setIndex + 1}</Label></View>
-                  <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
-                  {set.repsRight !== undefined && <ValueSelector title="Right reps" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
-                  {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
+                  {([["reps", set.repsRight === undefined ? "Reps" : "Left reps"], ["repsRight", "Right reps"], ["weight", "Load (kg)"]] as const)
+                    .filter(([field]) => field === "reps" || (field === "repsRight" ? set.repsRight !== undefined : !move.sets.every((item) => item.weight === "0")))
+                    .map(([field, title]) => <View key={field} style={{ flex: 1, minWidth: 70 }}><Field title={title} hideTitle={!!setIndex} number value={set[field] ?? ""} set={(value) => updateSet(index, setIndex, field, value)} onFocus={() => setBox({ name: move.name, set: setIndex, field })} /></View>)}
                 </View>
+                {box?.name === move.name && box.set === setIndex && (box.field !== "repsRight" || set.repsRight !== undefined) && <NumberPicks key={box.field} title={box.field === "weight" ? "Load (kg)" : "Reps"} field={box.field} value={set[box.field] ?? ""} target={move.target} set={(value) => updateSet(index, setIndex, box.field, value)} />}
                 {moreOpen === index
                   ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} hitSlop={{ top: 4, bottom: 4 }} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 11, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
                   : set.setType !== "normal" && <Label size={12} muted>{set.setType.replace("_", " ")}</Label>}
