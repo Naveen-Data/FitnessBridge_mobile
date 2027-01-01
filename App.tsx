@@ -65,6 +65,7 @@ import {
   Tap,
   Theme,
   themeFor,
+  HoldPage,
 } from "./src/ui";
 
 const tabs = [
@@ -107,6 +108,7 @@ function Fitness() {
   const [recoveryStart, setRecoveryStart] = useState<string>();
   /** Nutrition was opened to log a weight. */
   const [weighing, setWeighing] = useState(false);
+  const [held, setHeld] = useState(false);
   const setSelectedDate = (date: string) => setDates((current) => ({ ...current, [tab]: date }));
   const [refreshing, setRefreshing] = useState(true);  // until the saved server is read
   const [busy, setBusy] = useState(false),
@@ -657,8 +659,10 @@ function Fitness() {
             style={{ flex: 1 }}
             behavior={ios ? "padding" : undefined}
           >
+            <HoldPage.Provider value={setHeld}>
             <ScrollView
               ref={scroll}
+              scrollEnabled={!held}
               // A chat keeps its latest message in view.
               onContentSizeChange={() => { if (tab === "Coach" && !history && (messages.length || asking)) scroll.current?.scrollToEnd(); }}
               keyboardShouldPersistTaps="handled"
@@ -863,6 +867,7 @@ function Fitness() {
                 </>
               )}
             </ScrollView>
+            </HoldPage.Provider>
             {tab === "Coach" && data && !history && <>
               {!!error && <View style={{ paddingHorizontal: 16 }}><Label color={c.error} bold>{error}</Label></View>}
               <Composer value={question} set={setQuestion} send={() => ask()} usage={aiOn ? usage : null} attach={data.zepp?.capture ? (how) => setCapturing({ how }) : undefined} />

@@ -1,11 +1,11 @@
 import React, { useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { ActivityType, HeardWorkout, packets, PlanDay, Snapshot, storage, localDate, Week, Workout, WorkoutReview } from "./data";
-import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme, Tap, confirm } from "./ui";
+import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme, Tap, confirm, HoldPage } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { beginWorkout, clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { adjustSet, bodyweightMove, canMerge, doneMoves, DraftExercise, DraftSet, heardMeasures, heardSets, oneSided, plannedMoves, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
+import { adjustSet, bodyweightMove, canMerge, doneMoves, dropAt, DraftExercise, DraftSet, heardMeasures, heardSets, oneSided, plannedMoves, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
 import { activityLine, clockText, effort, nextPeriod, summary } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
@@ -184,13 +184,19 @@ type ActivityField = { key: string; title: string; number?: boolean; options?: s
 function ChoiceScroll({ children }: React.PropsWithChildren) {
   return <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...row, paddingRight: 8 }}>{children}</ScrollView>;
 }
-function ValueSelector({ title, value, set, values, hideTitle, picks }: { title: string; value: string; set: (value: string) => void; values: number[]; hideTitle: boolean; picks: boolean }) {
+/** The grip that drags a row up or down its list. */
+function Grip({ label, drag, drop, step }: { label: string; drag: (dy: number) => void; drop: (dy: number) => void; step: (by: number) => void }) {
   const c = React.useContext(Theme);
-  return <View style={{ flex: 1, minWidth: 70, gap: 5 }}>
-    <Field title={title} hideTitle={hideTitle} number value={value} set={set} />
-    {picks && <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ ...row, gap: 6, paddingRight: 5 }}>
-      {values.map((option) => <Tap key={option} accessibilityRole="button" accessibilityLabel={title + " " + option} onPress={() => set(String(option))} hitSlop={{ top: 4, bottom: 4 }} style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: c.border, backgroundColor: Number(value) === option && value !== "" ? c.fill : c.panel }}><Label size={12} bold={Number(value) === option && value !== ""}>{option}</Label></Tap>)}
-    </ScrollView>}
+  const start = useRef(0);
+  const hold = React.useContext(HoldPage);
+  return <View onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
+    onResponderGrant={({ nativeEvent }) => { start.current = nativeEvent.pageY; hold(true); }}
+    onResponderMove={({ nativeEvent }) => drag(nativeEvent.pageY - start.current)}
+    onResponderRelease={({ nativeEvent }) => { hold(false); drop(nativeEvent.pageY - start.current); }}
+    onResponderTerminate={() => { hold(false); drop(0); }}
+    accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+    onAccessibilityAction={(event) => step(event.nativeEvent.actionName === "increment" ? -1 : 1)} style={{ width: 32, height: 44, justifyContent: "center" }}>
+    <Icon name="Grip" color={c.muted} />
   </View>;
 }
 const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
@@ -266,6 +272,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   const [workoutDay, setWorkoutDay] = useState("Push");
   const [setupOpen, setSetupOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState<number | null>(null);
+  /** The exercise being dragged to another place, and the rows' heights to tell where it is. */
+  const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
+  const [heights, setHeights] = useState<Record<string, number>>({});
   const [muscleGroups, setMuscleGroups] = useState(defaultGroups.Push);
   const [activityData, setActivityData] = useState<Record<string, string>>({});
   const [mergeSelectionOpen, setMergeSelectionOpen] = useState(false);
@@ -382,17 +391,6 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   // Typing searches every exercise, not only the muscle groups picked for today.
   const searchable = exerciseSearch.trim() ? [...new Set([...exerciseOptions, ...Object.values(groupExercises).flat()])] : exerciseOptions;
   const visibleExercises = searchable.filter((item) => !(swapping !== null && moves.some((move) => move.name.toLowerCase() === item.toLowerCase())) && item.toLowerCase().includes(exerciseSearch.trim().toLowerCase()));
-  const repOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
-  function loadOptions(exerciseName: string) {
-    const counts = new Map<number, number>();
-    for (const workout of relevantWorkouts) for (const exercise of workout.exercises || []) {
-      if (exercise.name.toLowerCase() !== exerciseName.toLowerCase()) continue;
-      for (const set of exercise.sets) counts.set(set.weight, (counts.get(set.weight) || 0) + 1);
-    }
-    return counts.size
-      ? [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 16).map(([weight]) => weight)
-      : [0, 2.5, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100];
-  }
   function closePicker() {
     setExercisePickerOpen(false);
     setExerciseSearch("");
@@ -421,8 +419,18 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
       });
       return [...(finished.length ? [{ ...move, sets: finished }] : []), { ...newMove, sets, ...(move.rest ? { rest: move.rest } : {}) }];
     }));
-    if (running) setFocus(exerciseName); else setExpandedExercise(exerciseName);
+    // Not while a set is being timed: "Set done" must still mean the exercise it was started on.
+    if (!running) setExpandedExercise(exerciseName); else if (live.status?.phase !== "working") setFocus(exerciseName);
     closePicker();
+  }
+  // ponytail: the page does not scroll while dragging; add it if lists outgrow the screen.
+  function reorder(from: number, to: number) {
+    if (to === from || to < 0 || to >= moves.length) return;
+    const next = [...moves];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setMoves(next);
+    setMoreOpen(null);
+    setFocus(null);
   }
   function setPreset(index: number, count: number, reps: number) {
     const current = moves[index];
@@ -768,8 +776,15 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
             const previous = move.name ? previousExercise(move.name) : undefined;
             const expanded = expandedExercise === move.name;
             const finished = move.sets.filter((set) => set.period !== undefined).length;
-            return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
-              <View style={{ ...row }}><Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => {
+            // Each row's height with the gap under it.
+            const sizes = moves.map((item) => (heights[item.name] ?? 60) + 12);
+            const over = drag ? dropAt(sizes, drag.from, drag.dy) : 0;
+            const offset = !drag ? 0 : index === drag.from ? drag.dy : index > drag.from && index <= over ? -sizes[drag.from] : index < drag.from && index >= over ? sizes[drag.from] : 0;
+            return <View key={move.name} onLayout={({ nativeEvent: { layout } }) => setHeights((known) => known[move.name] === layout.height ? known : { ...known, [move.name]: layout.height })}
+              style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12, transform: [{ translateY: offset }], ...(drag?.from === index ? { zIndex: 1, backgroundColor: c.panel } : {}) }}>
+              <View style={{ ...row }}>
+              {moves.length > 1 && live.status?.phase !== "working" && <Grip label={"Move " + move.name} step={(by) => reorder(index, index + by)} drag={(dy) => setDrag({ from: index, dy })}
+                drop={(dy) => { setDrag(null); reorder(index, dropAt(sizes, index, dy)); }} />}<Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => {
                 if (!guided || expanded || finished === move.sets.length) return setExpandedExercise(expanded ? null : move.name);
                 setFocus(move.name);
                 scrollToTop();
@@ -784,9 +799,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
               {move.sets.map((set, setIndex) => <View key={setIndex} style={{ gap: 7 }}>
                 <View style={{ ...row, alignItems: "flex-start" }}>
                   <View style={{ width: 20, paddingTop: setIndex ? 13 : 37 }}><Label bold muted>{setIndex + 1}</Label></View>
-                  <ValueSelector title={set.repsRight === undefined ? "Reps" : "Left reps"} hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.reps} set={(value) => updateSet(index, setIndex, "reps", value)} values={repOptions} />
-                  {set.repsRight !== undefined && <ValueSelector title="Right reps" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.repsRight} set={(value) => updateSet(index, setIndex, "repsRight", value)} values={repOptions} />}
-                  {!move.sets.every((item) => item.weight === "0") && <ValueSelector title="Load (kg)" hideTitle={!!setIndex} picks={moreOpen === index && set.repsRight === undefined} value={set.weight} set={(value) => updateSet(index, setIndex, "weight", value)} values={loadOptions(move.name)} />}
+                  {([["reps", set.repsRight === undefined ? "Reps" : "Left reps"], ["repsRight", "Right reps"], ["weight", "Load (kg)"]] as const)
+                    .filter(([field]) => field === "reps" || (field === "repsRight" ? set.repsRight !== undefined : !move.sets.every((item) => item.weight === "0")))
+                    .map(([field, title]) => <View key={field} style={{ flex: 1, minWidth: 70 }}><Field title={title} hideTitle={!!setIndex} number value={set[field] ?? ""} set={(value) => updateSet(index, setIndex, field, value)} /></View>)}
                 </View>
                 {moreOpen === index
                   ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} hitSlop={{ top: 4, bottom: 4 }} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 11, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
