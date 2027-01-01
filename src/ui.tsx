@@ -53,6 +53,8 @@ export function themeFor(base: typeof light, tab: string) {
   return accent ? { ...base, accent, fill: accent + "2b" } : base;
 }
 export const Theme = createContext(light);
+/** Holds the page still while something on it is being dragged. */
+export const HoldPage = createContext((_held: boolean) => {});
 export const Busy = createContext(false);
 /** Shows a message from a button press. An error left uncaught there closes the app. */
 export const Fail = createContext<(message: string) => void>(() => undefined);
@@ -95,6 +97,7 @@ export const icons = {
   Up: "M6 15l6-6 6 6",
   Left: "M15 6l-6 6 6 6",
   Right: "M9 6l6 6-6 6",
+  Grip: "M5 9h14 M5 15h14",
 };
 export function Icon({
   name,
@@ -335,21 +338,22 @@ export function Waiting({ text }: { text: string }) {
   </View> : null;
 }
 /** A quiet text button, or a bare icon. */
-export function Link({ title, action, icon }: { title: string; action: () => void; icon?: keyof typeof icons }) {
+export function Link({ title, action, icon, danger }: { title: string; action: () => void; icon?: keyof typeof icons; /** Red, for what throws work away. */ danger?: boolean }) {
   const c = useContext(Theme), busy = useContext(Busy);
-  return <Tap accessibilityRole="button" accessibilityLabel={title} hitSlop={icon ? 12 : 8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={c.accent}>{title}</Label>}</Tap>;
+  return <Tap accessibilityRole="button" accessibilityLabel={title} hitSlop={icon ? 12 : 8} disabled={busy} onPress={action} style={{ paddingVertical: 6, opacity: busy ? 0.55 : 1 }}>{icon ? <Icon name={icon} color={c.accent} /> : <Label bold color={danger ? c.error : c.accent}>{title}</Label>}</Tap>;
 }
 export function Dot({ hue }: { hue: Hue }) {
   const c = useContext(Theme);
   return <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: c.hue[hue] }} />;
 }
 /** A labelled number; the dot carries the measurement's colour. */
-export function Tile({ title, value, unit = "", hue, action }: { title: string; value: string; unit?: string; hue: Hue; action?: () => void }) {
+export function Tile({ title, value, unit = "", hue, action, missing }: { title: string; value: string; unit?: string; hue: Hue; action?: () => void; /** Why there is no reading. */ missing?: string }) {
   const c = useContext(Theme);
   return <Tap accessibilityRole={action ? "button" : undefined} accessibilityLabel={value === "—" ? `${title}, no reading` : `${title} ${value} ${unit}`} disabled={!action} onPress={action}
     style={{ backgroundColor: c.panel, borderRadius: 18, padding: 15, gap: 6, flexGrow: 1, flexBasis: "28%", minWidth: 96 }}>
     <View style={{ ...row, gap: 6 }}><Dot hue={hue} /><View style={{ flexShrink: 1 }}><Label muted size={13} bold line>{title}</Label></View></View>
     <Label size={22} bold line>{value}{!!unit && value !== "—" && <Label muted size={13}> {unit}</Label>}</Label>
+    {value === "—" && !!missing && <Label muted size={12}>{missing}</Label>}
   </Tap>;
 }
 /** A target bar: name and numbers above, coloured fill below. */

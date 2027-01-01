@@ -8,16 +8,15 @@ type Kept<T> = { review: T | null; notice: string | null };
 const ask = <T,>(server: Server, date: string, kind: "plan" | "food", create: boolean) =>
   request<Kept<T>>(server, `days/${date}/${kind}?timeZone=${encodeURIComponent(zone())}&create=${create}`);
 
-/** The coach's note in full; what to do about it opens on a tap. */
-function Part({ title, advice, more }: { title: string; advice: Advice; /** What the tap shows. */ more: string }) {
-  const c = useContext(Theme), [open, setOpen] = useState(false), some = advice.actions.length > 0;
-  return <Tap accessibilityRole="button" accessibilityState={{ expanded: open }} disabled={!some} onPress={() => setOpen(!open)} style={{ gap: 6, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
-    <View style={{ ...row, justifyContent: "space-between" }}>
+/** One part of the morning plan, folded to its title until tapped. */
+function Part({ title, advice }: { title: string; advice: Advice }) {
+  const c = useContext(Theme), [open, setOpen] = useState(false);
+  return <Tap accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ gap: 6, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
+    <View style={{ ...row, justifyContent: "space-between", minHeight: 28 }}>
       <View style={{ flex: 1 }}><Label bold size={14} color={c.accent}>{title}</Label></View>
-      {some && <><Label muted size={13}>{more}</Label><Icon name={open ? "Up" : "Down"} color={c.muted} /></>}
+      <Icon name={open ? "Up" : "Down"} color={c.muted} />
     </View>
-    <Label size={14}>{advice.note}</Label>
-    {open && <Said part={{ note: "", actions: advice.actions }} />}
+    {open && <Said part={advice} />}
   </Tap>;
 }
 
@@ -35,9 +34,9 @@ export function MorningPlan({ server, date, fresh }: { server: Server; date: str
   if (!plan) return found.notice ? <View style={grid}><Card><Label muted size={14}>{found.notice}</Label></Card></View> : null;
   return <View style={grid}><Card>
     <View style={{ gap: 3 }}><Label bold size={17}>{isToday ? "Your plan for today" : "The plan for this day"}</Label><Label>{plan.headline}</Label></View>
-    <Part title="Recovery" advice={plan.recovery} more="Tips" />
-    <Part title="Training" advice={plan.training} more="Tips" />
-    <Part title="Food" advice={plan.food} more="Meals" />
+    <Part title="Recovery" advice={plan.recovery} />
+    <Part title="Training" advice={plan.training} />
+    <Part title="Food" advice={plan.food} />
   </Card></View>;
 }
 
