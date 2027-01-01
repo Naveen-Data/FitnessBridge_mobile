@@ -1,11 +1,11 @@
 import React, { useRef, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { ActivityType, HeardWorkout, packets, PlanDay, Snapshot, storage, localDate, Week, Workout, WorkoutReview } from "./data";
-import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme, Tap, confirm } from "./ui";
+import { Button, Card, dayName, Fail, Field, fmt, grid, Icon, Label, Link, row, Segmented, Theme, Tap, confirm, HoldPage } from "./ui";
 import { DatePicker, History, workoutLine } from "./insights";
 import { beginWorkout, clock, useWorkout, WorkoutControls } from "./workout";
 import { RouteMap } from "./route";
-import { adjustSet, bodyweightMove, canMerge, doneMoves, DraftExercise, DraftSet, heardMeasures, heardSets, oneSided, plannedMoves, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
+import { adjustSet, bodyweightMove, canMerge, doneMoves, dropAt, DraftExercise, DraftSet, heardMeasures, heardSets, oneSided, plannedMoves, routeNote, setText, typedStart, typedWhen, volumeOf, workoutStats } from "./stats";
 import { activityLine, clockText, effort, nextPeriod, summary } from "./metrics";
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
@@ -184,6 +184,21 @@ type ActivityField = { key: string; title: string; number?: boolean; options?: s
 function ChoiceScroll({ children }: React.PropsWithChildren) {
   return <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...row, paddingRight: 8 }}>{children}</ScrollView>;
 }
+/** The grip that drags a row up or down its list. */
+function Grip({ label, drag, drop, step }: { label: string; drag: (dy: number) => void; drop: (dy: number) => void; step: (by: number) => void }) {
+  const c = React.useContext(Theme);
+  const start = useRef(0);
+  const hold = React.useContext(HoldPage);
+  return <View onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => false}
+    onResponderGrant={({ nativeEvent }) => { start.current = nativeEvent.pageY; hold(true); }}
+    onResponderMove={({ nativeEvent }) => drag(nativeEvent.pageY - start.current)}
+    onResponderRelease={({ nativeEvent }) => { hold(false); drop(nativeEvent.pageY - start.current); }}
+    onResponderTerminate={() => { hold(false); drop(0); }}
+    accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+    onAccessibilityAction={(event) => step(event.nativeEvent.actionName === "increment" ? -1 : 1)} style={{ width: 32, height: 44, justifyContent: "center" }}>
+    <Icon name="Grip" color={c.muted} />
+  </View>;
+}
 const activityFields: Partial<Record<ActivityType, ActivityField[]>> = {
   running: [
     { key: "runType", title: "Running type", options: ["Outdoor", "Treadmill", "Trail", "Interval"] },
@@ -259,7 +274,9 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   const [moreOpen, setMoreOpen] = useState<number | null>(null);
   /** The box being set in the exercise list, so one row of numbers can follow it. */
   const [box, setBox] = useState<{ name: string; set: number; field: "reps" | "repsRight" | "weight" } | null>(null);
-  const [reordering, setReordering] = useState(false);
+  /** The exercise being dragged to another place, and the rows' heights to tell where it is. */
+  const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
+  const [heights, setHeights] = useState<Record<string, number>>({});
   const [muscleGroups, setMuscleGroups] = useState(defaultGroups.Push);
   const [activityData, setActivityData] = useState<Record<string, string>>({});
   const [mergeSelectionOpen, setMergeSelectionOpen] = useState(false);
@@ -408,9 +425,11 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
     if (!running) setExpandedExercise(exerciseName); else if (live.status?.phase !== "working") setFocus(exerciseName);
     closePicker();
   }
-  function shift(from: number, by: number) {
+  // ponytail: the page does not scroll while dragging; add it if lists outgrow the screen.
+  function reorder(from: number, to: number) {
+    if (to === from || to < 0 || to >= moves.length) return;
     const next = [...moves];
-    [next[from], next[from + by]] = [next[from + by], next[from]];
+    next.splice(to, 0, ...next.splice(from, 1));
     setMoves(next);
     setMoreOpen(null);
     setFocus(null);
@@ -752,26 +771,22 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
           <View style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
             <View style={{ ...row, justifyContent: "space-between" }}>
               <Label bold>Exercises{moves.length ? " · " + moves.length : ""}</Label>
-              <View style={{ ...row, gap: 16 }}>
-                {moves.length > 1 && live.status?.phase !== "working" && <Link title={reordering ? "Done" : "Reorder"} action={() => setReordering(!reordering)} />}
-                <Link icon={exercisePickerOpen ? "Close" : "Plus"} title={exercisePickerOpen ? "Close" : "Add exercise"} action={() => { if (exercisePickerOpen) closePicker(); else { setReordering(false); setExercisePickerOpen(true); } }} />
-              </View>
+              <Link icon={exercisePickerOpen ? "Close" : "Plus"} title={exercisePickerOpen ? "Close" : "Add exercise"} action={() => { if (exercisePickerOpen) closePicker(); else setExercisePickerOpen(true); }} />
             </View>
             {exercisePickerOpen && !(guided && swapping !== null) && picker}
             {moves.map((move, index) => {
             const previous = move.name ? previousExercise(move.name) : undefined;
             const expanded = expandedExercise === move.name;
             const finished = move.sets.filter((set) => set.period !== undefined).length;
-            if (reordering && moves.length > 1 && live.status?.phase !== "working") return <View key={move.name} style={{ ...row, borderTopWidth: 1, borderColor: c.border, paddingTop: 8 }}>
-              <View style={{ flex: 1 }}><Label bold>{move.name}</Label></View>
-              {([["Up", -1], ["Down", 1]] as const).map(([icon, by]) => {
-                const off = index + by < 0 || index + by >= moves.length;
-                return <Tap key={icon} accessibilityRole="button" accessibilityLabel={`Move ${move.name} ${icon.toLowerCase()}`} accessibilityState={{ disabled: off }} disabled={off} onPress={() => shift(index, by)}
-                  style={{ width: 48, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: c.soft, opacity: off ? 0.35 : 1 }}><Icon name={icon} color={c.accent} /></Tap>;
-              })}
-            </View>;
-            return <View key={move.name} style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12 }}>
-              <View style={{ ...row }}><Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => {
+            // Each row's height with the gap under it.
+            const sizes = moves.map((item) => (heights[item.name] ?? 60) + 12);
+            const over = drag ? dropAt(sizes, drag.from, drag.dy) : 0;
+            const offset = !drag ? 0 : index === drag.from ? drag.dy : index > drag.from && index <= over ? -sizes[drag.from] : index < drag.from && index >= over ? sizes[drag.from] : 0;
+            return <View key={move.name} onLayout={({ nativeEvent: { layout } }) => setHeights((known) => known[move.name] === layout.height ? known : { ...known, [move.name]: layout.height })}
+              style={{ gap: 12, borderTopWidth: 1, borderColor: c.border, paddingTop: 12, transform: [{ translateY: offset }], ...(drag?.from === index ? { zIndex: 1, backgroundColor: c.panel } : {}) }}>
+              <View style={{ ...row }}>
+              {moves.length > 1 && live.status?.phase !== "working" && <Grip label={"Move " + move.name} step={(by) => reorder(index, index + by)} drag={(dy) => setDrag({ from: index, dy })}
+                drop={(dy) => { setDrag(null); reorder(index, dropAt(sizes, index, dy)); }} />}<Tap accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => {
                 if (!guided || expanded || finished === move.sets.length) return setExpandedExercise(expanded ? null : move.name);
                 setFocus(move.name);
                 scrollToTop();

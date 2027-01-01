@@ -123,6 +123,13 @@ export function trainedSince(workouts: Workout[], since: string): Partial<Record
 /** Change one set. A new weight also goes to the sets after it that had the same one and are still to do. */
 export const adjustSet = (sets: DraftSet[], at: number, field: "reps" | "repsRight" | "weight", value: string): DraftSet[] =>
   sets.map((set, n) => n === at || (field === "weight" && n > at && set.period === undefined && set.weight === sets[at].weight) ? { ...set, [field]: value } : set);
+/** Where a row dragged this far lands: past a neighbour once over its middle. */
+export function dropAt(heights: number[], from: number, dy: number) {
+  const by = dy < 0 ? -1 : 1;
+  let to = from, left = Math.abs(dy);
+  while (to + by >= 0 && to + by < heights.length && left > heights[to + by] / 2) { to += by; left -= heights[to]; }
+  return to;
+}
 /** Numbers to offer for the box being set: around what it holds, else what the coach asked for. */
 export function picksFor(field: "reps" | "repsRight" | "weight", value: string, target?: string) {
   const weight = field === "weight", step = weight ? 2.5 : 1;

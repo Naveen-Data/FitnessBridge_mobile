@@ -53,6 +53,8 @@ export function themeFor(base: typeof light, tab: string) {
   return accent ? { ...base, accent, fill: accent + "2b" } : base;
 }
 export const Theme = createContext(light);
+/** Holds the page still while something on it is being dragged. */
+export const HoldPage = createContext((_held: boolean) => {});
 export const Busy = createContext(false);
 /** Shows a message from a button press. An error left uncaught there closes the app. */
 export const Fail = createContext<(message: string) => void>(() => undefined);
@@ -95,6 +97,7 @@ export const icons = {
   Up: "M6 15l6-6 6 6",
   Left: "M15 6l-6 6 6 6",
   Right: "M9 6l6 6-6 6",
+  Grip: "M5 9h14 M5 15h14",
 };
 export function Icon({
   name,

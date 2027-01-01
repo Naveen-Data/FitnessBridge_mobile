@@ -55,18 +55,27 @@ export function PlannedDay({ week, start, adjust }: { week: Week; start?: (day: 
   </Card>;
 }
 
-/** One row of numbers for whichever box is being set. Give it a key per box, so the numbers stay put while tapping. */
+/** One row of numbers, with − and +, for whichever box is being set. Give it a key per box, so the numbers stay put while tapping. */
 export function NumberPicks({ title, field, value, target, set }: { title: string; field: "reps" | "repsRight" | "weight"; value: string; target?: string; set: (value: string) => void }) {
   const c = useContext(Theme);
   const [first] = useState(value);
+  const step = field === "weight" ? 2.5 : 1;
+  const now = Number(value.replace(",", ".")) || 0;
+  // Stays put while tapping, and moves only once − or + has left it.
+  const held = picksFor(field, first, target);
+  const options = value === "" || held.includes(now) ? held : picksFor(field, value, target);
+  const nudge = (icon: "Minus" | "Plus", amount: number) => <Tap accessibilityRole="button" accessibilityLabel={`${title} ${amount > 0 ? "up" : "down"} ${step}`} onPress={() => set(String(Math.max(0, Math.round((now + amount) * 100) / 100)))}
+    style={{ width: 52, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: c.soft }}><Icon name={icon} color={c.accent} /></Tap>;
   return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-    {picksFor(field, first, target).map((option) => {
+    {nudge("Minus", -step)}
+    {options.map((option) => {
       const chosen = value !== "" && Number(value.replace(",", ".")) === option;
       return <Tap key={option} accessibilityRole="button" accessibilityLabel={`${title} ${option}`} accessibilityState={{ selected: chosen }} onPress={() => set(String(option))}
         style={{ minWidth: 52, height: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 12, borderWidth: 1.5, borderColor: chosen ? c.accent : "transparent", backgroundColor: chosen ? c.fill : c.soft }}>
         <Label size={16} bold={chosen}>{option}</Label>
       </Tap>;
     })}
+    {nudge("Plus", step)}
   </View>;
 }
 
