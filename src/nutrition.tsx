@@ -369,7 +369,10 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
       {view === "log" ? <>
         <View style={grid}>
           <Card wide>
-            <FoodSummary data={data} date={date} />
+            {data.goals.calories && !data.meals.some((meal) => meal.date === date) && !data.days.find((item) => item.date === date)?.calories
+              // Nothing eaten yet: one line, so that adding food is on screen.
+              ? <Label bold size={17}>{fmt(Math.round(data.days.find((item) => item.date === date)?.targets?.calories ?? data.goals.calories))} kcal to go{data.goals.protein ? ` · ${fmt(data.goals.protein)} g protein` : ""}</Label>
+              : <FoodSummary data={data} date={date} />}
             {!data.goals.calories && <Label muted size={12}>Choose a goal in Settings and log your weight once to see what is left.</Label>}
           </Card>
           {review}
@@ -519,27 +522,31 @@ export function Nutrition({ draftTabRef, data, save, date, setDate, searchFoods,
           </Card>
         </View>
         {camera && <Scanner mode={camera === "label" ? "label" : "code"} onCode={(code) => camera === "fill" ? fillBarcode(code) : void findPacket(code)} onPhotos={(photos) => void readPacket(photos)} taken={shots} close={() => setCamera(null)} />}
-      </> : <Trends scans={scans} data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
+      </> : <Trends weigh={weigh} scans={scans} data={data} date={date} weight={weight} setWeight={setWeight} save={save} />}
     </>
   );
 }
 
-function Trends({ scans, data, date, weight, setWeight, save }: { scans: React.ReactNode; data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "save">) {
+function Trends({ weigh, scans, data, date, weight, setWeight, save }: { /** Opened to log a weight or a scan, which then come first. */ weigh?: boolean; scans: React.ReactNode; data: Snapshot; weight: string; setWeight: (value: string) => void } & Pick<DatedProps, "date" | "save">) {
   const day = data.days.find((item) => item.date === date);
   const week = data.days.filter((item) => item.date <= date).slice(-7);
-  return (
-    <View style={grid}>
+  const entry = <>
       <Card title="Weigh in">
         <Field title={`Body weight (kg)${day?.weight ? " · last " + fmt(day.weight) : ""}`} number value={weight} set={setWeight} />
         <Button title="Log weight" action={() => save("weights", () => ({ date, weight: numeric(weight) }), () => setWeight(""))} />
       </Card>
       {scans}
+  </>;
+  return (
+    <View style={grid}>
+      {weigh && entry}
       {([["calories", "Calories", "kcal"], ["protein", "Protein", "g"], ["fiber", "Fiber", "g"], ["weight", "Weight", "kg"]] as const).map(([field, title, unit]) =>
-        <History key={field} days={week} field={field} title={title + " · 7 days"} unit={unit} selectedDate={date} />)}
+        <History key={field} days={week} field={field} title={title + " · 7 days"} unit={unit} selectedDate={date} target={field === "calories" || field === "protein" ? data.goals[field] : undefined} />)}
       <Card title="Vitamins and minerals">
         {Object.entries(day?.micronutrients || {}).map(([key, value]) => <Label key={key} muted>{microLabel(key, fmt(value))}</Label>)}
         {!Object.keys(day?.micronutrients || {}).length && <Label muted>Nothing recorded for this day.</Label>}
       </Card>
+      {!weigh && entry}
     </View>
   );
 }

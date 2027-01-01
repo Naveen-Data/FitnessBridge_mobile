@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from "react";
-import { Linking, Platform, View } from "react-native";
+import { Linking, Platform, useWindowDimensions, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 import { CoachReply, PhysiologyPoint, Snapshot, localDate, Macros, Week, Workout } from "./data";
@@ -96,7 +96,10 @@ export function History({
   title,
   unit,
   selectedDate,
+  target,
 }: Pick<Snapshot, "days"> & {
+  /** The day's goal, drawn as a line. */
+  target?: number | null;
   field: HistoryKey;
   title: string;
   unit: string;
@@ -123,9 +126,8 @@ export function History({
     fat: 200,
     fiber: 100,
   };
-  const barScale = selectedDate && days.length === 1
-    ? Math.max(max, oneDayScale[field])
-    : max;
+  const barScale = Math.max(target || 0, selectedDate && days.length === 1 ? Math.max(max, oneDayScale[field]) : max);
+  const ends = [days[0], days[days.length - 1]].map((day) => shortDate(day?.date || localDate()) + (field === "weight" && day?.weight != null ? ` · ${fmt(day.weight)} ${unit}` : ""));
   const avg = values.reduce((a, b) => a + b, 0) / values.length;
   const selected = days.find((item) => item.date === selectedDate) ?? days[days.length - 1];
   // With nothing on the chosen day there is no bar to point out, so none is dimmed.
@@ -171,11 +173,13 @@ export function History({
                   }} />}{spot != null && <View style={{ position: "absolute", bottom: spot - 5, alignSelf: "center", opacity: pointOut && day.date !== selectedDate ? 0.45 : 1, width: 10, height: 10, borderRadius: 5, backgroundColor: c.hue.weight }} />}</Tap>
               );
             })}
+            {!!target && <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, bottom: (86 * target) / barScale, height: 2, backgroundColor: c.muted }} />}
           </View>
           <View style={{ ...row, justifyContent: selectedDate && days.length === 1 ? "center" : "space-between" }}>
-            <Label muted size={12}>{shortDate(days[0].date)}</Label>
-            {days.length > 1 && <Label muted size={12}>{shortDate(days[days.length - 1].date)}</Label>}
+            <Label muted size={12}>{ends[0]}</Label>
+            {days.length > 1 && <Label muted size={12}>{ends[1]}</Label>}
           </View>
+          {!!target && <Label muted size={12}>Line: goal of {fmt(target)} {unit}</Label>}
           {!!selection && <Label color={c.accent} bold size={14}>{selection}</Label>}
         </>
       )}
@@ -428,7 +432,10 @@ export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart 
       {days.length < chartSpan || rangeStart < data.physiologyFrom || date > data.physiologyTo
         ? <Label muted>Loading these dates…</Label>
         : <>
-      <View style={grid}>
+      {chartSpan === 1 && day?.sleep == null && day?.hrv == null && day?.restingHeartRate == null && !data.physiology.some((point) => point.date === date) ? <View style={grid}><Card>
+        <Label muted>{date === localDate() ? "No sleep or heart readings for today yet. They appear after your band syncs." : "No sleep or heart readings on this day."}</Label>
+        {date === localDate() && <Button secondary title="Show yesterday" action={() => { const day = new Date(); day.setDate(day.getDate() - 1); setDate(localDate(day)); }} />}
+      </Card></View> : <View style={grid}>
         <PhysiologyChart data={data} date={date} span={chartSpan} metric="sleep" title="Sleep" unit="">
           {(chartSpan === 1 ? day?.sleep : sleepAverage) != null && stageTotal > 0 && <>
             {chartSpan > 1 && <>
@@ -446,7 +453,7 @@ export function Recovery({ data, date, setDate, recoveryStart, setRecoveryStart 
         </PhysiologyChart>
         <PhysiologyChart data={data} date={date} span={chartSpan} metric="hrv" title="Heart rate variability" unit="ms" meaning="Higher usually means better rested." />
         <PhysiologyChart data={data} date={date} span={chartSpan} metric="restingHeartRate" title="Resting heart rate" unit="bpm" meaning="Lower usually means better rested." />
-      </View>
+      </View>}
       <View style={grid}><ZeppCharts data={data} date={date} span={chartSpan} /></View>
       </>}
     </>
@@ -476,6 +483,10 @@ export function Today({
 }) {
   const c = useContext(Theme);
   const [week, setWeek] = useState<Week | null>(null);
+  // Large text leaves no room for a button beside the words.
+  const large = useWindowDimensions().fontScale > 1.3;
+  const beside = large ? { gap: 12 } : { ...row, justifyContent: "space-between" } as const;
+  const words = { flex: large ? undefined : 1, gap: 3 };
   const plans = !!loadPlan;
   // Again when new data comes in: last night's sleep can make today lighter.
   useEffect(() => { if (plans) loadPlan?.().then(setWeek, () => undefined); }, [plans, data?.days]);
@@ -500,16 +511,16 @@ export function Today({
         <Label muted>Your band has not synced with Zepp yet. Open Zepp, let it sync, then come back. This page updates by itself.</Label>
         <Button title="Open Zepp" action={() => void openZepp()} />
       </Card></View>}
-      {toTrain && <View style={grid}><Card><View style={{ ...row, justifyContent: "space-between" }}>
-        <View style={{ flex: 1, gap: 3 }}>{title("Today’s workout")}<Label muted size={14}>{planned.focus}{planned.level === "rest" ? "" : planned.exercises.length === 1 ? " · 1 exercise" : ` · ${planned.exercises.length} exercises`}</Label>{!!planned.level && <Label size={13}>{eased[planned.level]}, for your recovery</Label>}</View>
+      {toTrain && <View style={grid}><Card><View style={beside}>
+        <View style={words}>{title("Today’s workout")}<Label muted size={14}>{planned.focus}{planned.level === "rest" ? "" : planned.exercises.length === 1 ? " · 1 exercise" : ` · ${planned.exercises.length} exercises`}</Label>{!!planned.level && <Label size={13}>{eased[planned.level]}, for your recovery</Label>}</View>
         <Button title="Open" action={() => open("Training")} />
       </View></Card></View>}
       <View style={grid}><Card>
         {eaten || !isToday ? <>
           <View style={{ ...row, justifyContent: "space-between" }}>{title("Food")}<Link icon="Plus" title="Log food" action={() => open("Nutrition")} /></View>
           {eaten ? <FoodSummary data={data} date={date} /> : <Label muted>Nothing logged on this day.</Label>}
-        </> : <View style={{ ...row, justifyContent: "space-between" }}>
-          <View style={{ flex: 1, gap: 3 }}>{title("Food")}<Label muted size={14}>Nothing yet{target ? ` · ${fmt(Math.round(target))} kcal to go` : ""}</Label></View>
+        </> : <View style={beside}>
+          <View style={words}>{title("Food")}<Label muted size={14}>Nothing yet{target ? ` · ${fmt(Math.round(target))} kcal to go` : ""}</Label></View>
           <Button secondary={!!toTrain} title="Log a meal" action={() => open("Nutrition")} />
         </View>}
       </Card></View>
