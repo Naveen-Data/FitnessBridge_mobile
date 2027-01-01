@@ -10,7 +10,7 @@ import { activityLine, clockText, effort, nextPeriod, summary } from "./metrics"
 import { ProgressCard, savedTargets, SessionExtras } from "./progress";
 import { Capture } from "./voice";
 import { Review } from "./review";
-import { liftsToday, NumberPicks, PlannedDay, SetPanel } from "./session";
+import { liftsToday, PlannedDay, SetPanel } from "./session";
 import type { WorkoutStatus } from "../health";
 
 export type Save = (
@@ -272,8 +272,6 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
   const [workoutDay, setWorkoutDay] = useState("Push");
   const [setupOpen, setSetupOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState<number | null>(null);
-  /** The box being set in the exercise list, so one row of numbers can follow it. */
-  const [box, setBox] = useState<{ name: string; set: number; field: "reps" | "repsRight" | "weight" } | null>(null);
   /** The exercise being dragged to another place, and the rows' heights to tell where it is. */
   const [drag, setDrag] = useState<{ from: number; dy: number } | null>(null);
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -803,9 +801,8 @@ export function Training({ draftTabRef, data, save, date, setDate, scrollToTop, 
                   <View style={{ width: 20, paddingTop: setIndex ? 13 : 37 }}><Label bold muted>{setIndex + 1}</Label></View>
                   {([["reps", set.repsRight === undefined ? "Reps" : "Left reps"], ["repsRight", "Right reps"], ["weight", "Load (kg)"]] as const)
                     .filter(([field]) => field === "reps" || (field === "repsRight" ? set.repsRight !== undefined : !move.sets.every((item) => item.weight === "0")))
-                    .map(([field, title]) => <View key={field} style={{ flex: 1, minWidth: 70 }}><Field title={title} hideTitle={!!setIndex} number value={set[field] ?? ""} set={(value) => updateSet(index, setIndex, field, value)} onFocus={() => setBox({ name: move.name, set: setIndex, field })} /></View>)}
+                    .map(([field, title]) => <View key={field} style={{ flex: 1, minWidth: 70 }}><Field title={title} hideTitle={!!setIndex} number value={set[field] ?? ""} set={(value) => updateSet(index, setIndex, field, value)} /></View>)}
                 </View>
-                {box?.name === move.name && box.set === setIndex && (box.field !== "repsRight" || set.repsRight !== undefined) && <NumberPicks key={box.field} title={box.field === "weight" ? "Load (kg)" : "Reps"} field={box.field} value={set[box.field] ?? ""} target={move.target} set={(value) => updateSet(index, setIndex, box.field, value)} />}
                 {moreOpen === index
                   ? <ChoiceScroll>{(["normal", "warm_up", "drop_set", "failure"] as const).map((setType) => <Tap key={setType} accessibilityRole="button" accessibilityState={{ selected: set.setType === setType }} onPress={() => updateSet(index, setIndex, "setType", setType)} hitSlop={{ top: 4, bottom: 4 }} style={{ minHeight: 38, justifyContent: "center", paddingHorizontal: 11, borderRadius: 9, backgroundColor: set.setType === setType ? c.fill : c.soft }}><Label size={12} bold={set.setType === setType}>{setType.replace("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</Label></Tap>)}</ChoiceScroll>
                   : set.setType !== "normal" && <Label size={12} muted>{set.setType.replace("_", " ")}</Label>}
